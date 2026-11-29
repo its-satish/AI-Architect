@@ -1,6 +1,34 @@
 # AI Architect (ArchDiagram AI) — Offline Research Architecture Diagram Studio
 
+![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
+![Ollama](https://img.shields.io/badge/Ollama-Optional_Local_LLM-000000?logo=ollama&logoColor=white)
+![Export](https://img.shields.io/badge/Export-1200_DPI_SVG%2FPNG-2ea44f)
+![Offline](https://img.shields.io/badge/Mode-100%25_Offline-blue)
+
 **AI Architect** (`ArchDiagram AI`) turns structured text prompts derived from research code into publication-quality architecture diagrams sized for IEEE single-column layouts, rendered in Times New Roman bold and exported at 1200 DPI — running completely offline on your local machine.
+
+---
+
+## Sample Outputs
+
+| IEEE 2-Column Overview (`300 DPI` preview) | Slide 16:9 Landscape (`300 DPI` preview) |
+| :---: | :---: |
+| ![IEEE Overview Diagram](docs/samples/sample_ieee_overview.png) | ![Slide 16:9 Diagram](docs/samples/sample_slide16x9.png) |
+
+---
+
+## Architecture Pipeline
+
+```mermaid
+flowchart LR
+    A[Structured Prompt] --> B[Deterministic Parser & Validator]
+    B --> C{Ollama Creator LLM?}
+    C -- Yes --> D[Shape & Label Refinement]
+    C -- No --> E[Keyword Rules Fallback]
+    D --> F[Deterministic Layout & Orthogonal Routing]
+    E --> F
+    F --> G[1200 DPI PNG / SVG Export]
+```
 
 ---
 

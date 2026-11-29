@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArchDiagram AI</title>
+<link rel="stylesheet" href="/web/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect x=%222%22 y=%225%22 width=%229%22 height=%229%22 fill=%22%23bbccee%22 stroke=%22%233b5b8f%22/%3E%3Cpath d=%22M2 5l3-3h9l-3 3zM11 5l3-3v9l-3 3z%22 fill=%22%233b5b8f%22/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="logo" aria-hidden="true"></span>ArchDiagram AI <span class="badge" id="version">M3</span></div>
+  <div class="doc-title" id="docTitle">New diagram</div>
+  <div class="status" id="status">Ready</div>
+</header>
+
+<div class="app">
+  <!-- left: history -->
+  <aside class="sidebar" id="sidebar">
+    <button class="btn primary block" id="btnNew">+ New diagram</button>
+    <label class="field">
+      <span>Example gallery</span>
+      <select id="exampleSelect"><option value="">Load an example…</option></select>
+    </label>
+    <div class="section-title">History</div>
+    <input class="search" id="historySearch" placeholder="Search diagrams" aria-label="Search diagrams">
+    <ul class="history" id="historyList"></ul>
+  </aside>
+
+  <!-- centre: editor + canvas -->
+  <main class="work">
+    <section class="editor-pane">
+      <div class="pane-head">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="prompt" role="tab" title="Prompt: write or paste the diagram prompt" data-icon="pencil"><span class="tl"> Prompt</span></button>
+          <button class="tab" data-tab="draft" role="tab" title="From code: draft a prompt from PyTorch code" data-icon="code"><span class="tl"> Code</span></button>
+          <button class="tab" data-tab="import" role="tab" title="Import spec: convert a positioned figure spec" data-icon="import"><span class="tl"> Import</span></button>
+        </div>
+        <div class="pane-actions">
+          <button class="btn icon" id="btnTemplate" title="Insert template: replace the editor text with the blank template" data-icon="file"></button>
+          <button class="btn icon" id="btnCopyTemplate" title="Copy template: the full prompt format + rules, to paste into any other LLM so it converts your text into this format" data-icon="clipboard"></button>
+          <button class="btn primary" id="btnGenerate" title="Generate (Ctrl+Enter)" data-icon="play"> Generate</button>
+        </div>
+      </div>
+      <div class="tab-body" id="tab-prompt">
+        <div class="editor">
+          <pre class="gutter" id="gutter" aria-hidden="true"></pre>
+          <textarea id="prompt" spellcheck="false" wrap="off" aria-label="Diagram prompt"></textarea>
+        </div>
+        <div class="lint" id="lint"></div>
+      </div>
+      <div class="tab-body hidden" id="tab-draft">
+        <div class="draft">
+          <p>Paste your model code. PyTorch code is traced exactly with <code>torch.fx</code>; the local LLM names the
+            stages and (optionally) writes an independent draft that is cross-checked against the trace.</p>
+          <textarea id="code" class="code" spellcheck="false" wrap="off" placeholder="import torch&#10;import torch.nn as nn&#10;&#10;class MyNet(nn.Module):&#10;    ..." aria-label="Model code"></textarea>
+          <div class="draft-row">
+            <label class="field inline"><span>Example input shape</span>
+              <input id="inputShape" placeholder="1x3x224x224 (optional, adds dims)"></label>
+            <label class="check"><input type="checkbox" id="independent" checked> Independent LLM draft + cross-check (slower)</label>
+            <button class="btn" id="btnCodeFile" title="Load a .py file">Open .py…</button>
+            <input type="file" id="codeFile" accept=".py,.txt" hidden>
+            <button class="btn primary" id="btnDraft">Draft prompt</button>
+          </div>
+          <div id="draftResult" class="draft-result"></div>
+          <details><summary>Helper prompt for any other LLM</summary>
+            <div class="draft-actions"><button class="btn" id="btnCopyHelper">Copy helper prompt</button></div>
+            <pre id="helperPrompt" class="helper"></pre>
+          </details>
+        </div>
+      </div>
+      <div class="tab-body hidden" id="tab-import">
+        <div class="draft">
+          <p>Paste a positioned figure spec (lines like <code>fmap</code>, <code>conv</code>, <code>block</code>,
+            <code>arrow a -&gt; b</code>, <code>chain</code>, <code>panel</code>, <code>bracket</code>, <code>legend</code>).
+            It is converted by code, not by the LLM: positions and colours are dropped and every element, label,
+            dimension and skip is kept, at three levels of detail.</p>
+          <textarea id="specText" class="code" spellcheck="false" wrap="off" placeholder="fmap X &quot;4×128³&quot; colors=stage1 label=&quot;X&quot;&#10;conv c1 &quot;encoder1&quot; right_of=X&#10;arrow X -> c1" aria-label="Figure spec"></textarea>
+          <div class="draft-row">
+            <label class="check"><input type="checkbox" id="specHighlight" checked> Highlight the module the spec marks as proposed</label>
+            <button class="btn" id="btnSpecFile" title="Load a spec file">Open file…</button>
+            <input type="file" id="specFile" accept=".txt,.prompt,.spec" hidden>
+            <button class="btn primary" id="btnImport">Convert</button>
+          </div>
+          <div id="importResult" class="draft-result"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="canvas-pane">
+      <div class="pane-head">
+        <ol class="steps" id="steps">
+          <li data-step="parse">Parse</li><li data-step="plan">Plan</li><li data-step="layout">Layout</li>
+          <li data-step="validate">Validate</li><li data-step="render">Render</li><li data-step="review">Review</li>
+        </ol>
+        <div class="zoom">
+          <button class="btn icon" id="zoomOut" title="Zoom out" data-icon="minus"></button>
+          <button class="btn" id="zoomFit" title="Fit to view">Fit</button>
+          <button class="btn" id="zoom100" title="Actual print size">100%</button>
+          <button class="btn icon" id="zoomIn" title="Zoom in" data-icon="plus"></button>
+          <button class="btn icon" id="btnResetLayout" title="Reset layout: undo all moved boxes and arrows of this figure" data-icon="reset" disabled></button>
+          <button class="btn icon" id="btnSettings" title="Settings: show / hide the settings panel" data-icon="settings"></button>
+        </div>
+      </div>
+      <div class="figtabs" id="figTabs"></div>
+      <div class="canvas" id="canvas">
+        <div class="empty" id="emptyState">
+          <div class="page" id="pagePreview" title="Page size of the figure at the chosen size preset (actual print size at 100%)">
+            <div class="page-dim" id="pageDim"></div>
+            <div class="page-sub" id="pageSub"></div>
+          </div>
+          <p>Write or load a prompt, then press <kbd>Generate</kbd> (Ctrl+Enter).</p>
+          <p class="muted">The diagram builds here live. Click an element to select it (and jump to its prompt line);
+            drag boxes, frames and arrows; double-click to edit text; Ctrl+Z undoes.</p>
+        </div>
+        <div class="stage" id="stage"></div>
+        <div class="ed-toolbar hidden" id="edToolbar"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- right: settings + exports -->
+  <aside class="settings" id="settings">
+    <div class="section-title">Output</div>
+    <label class="field"><span>Mode</span>
+      <select id="mode">
+        <option value="module" title="Overview + one file per module">Module-by-module</option>
+        <option value="allinone">All-in-one</option>
+        <option value="insets" disabled>Overview + insets (M5)</option>
+      </select></label>
+    <label class="field"><span>2D / 3D</span>
+      <select id="style">
+        <option value="prompt" title="style_hint from the prompt; without it: 3D only for C×D×H×W volumes, all else 2D">Auto (3D only for volumes)</option>
+        <option value="3d">3D everywhere</option>
+        <option value="flat">2D everywhere</option>
+      </select></label>
+    <label class="field"><span>Size preset</span><select id="preset"></select></label>
+    <label class="field"><span>Height</span><select id="aspect"></select></label>
+    <label class="check"><input type="checkbox" id="overviewDouble" checked> Overview uses IEEE double column</label>
+    <label class="check" title="Tensor / feature-map boxes and their dims; off folds them into the arrows"><input type="checkbox" id="optTensors" checked> Show tensors</label>
+    <label class="check" title="Formulas in boxes, captions and arrow labels; off keeps only the symbol (L_seg = … → L_seg)"><input type="checkbox" id="optEquations"> Show equations</label>
+
+    <div class="section-title">Creator (local LLM)</div>
+    <label class="field"><span>Shapes &amp; labels</span>
+      <select id="creator">
+        <option value="auto" title="Local LLM refines the keyword rules">LLM refines rules</option>
+        <option value="off">Keyword rules only</option>
+      </select></label>
+    <label class="field"><span>Model</span><select id="model"><option value="">Default</option></select></label>
+    <p class="hint" id="llmStatus">Checking Ollama…</p>
+
+    <div class="section-title">Validator</div>
+    <label class="field"><span>LLM review</span>
+      <select id="validator">
+        <option value="auto" title="Semantic review after drawing (advisory)">LLM review (advisory)</option>
+        <option value="off">Code checks only</option>
+      </select></label>
+    <label class="field"><span>Vision check</span>
+      <select id="vision">
+        <option value="off" title="Small vision models are unreliable">Off</option>
+        <option value="on" title="qwen2.5vl, advisory">On (advisory)</option>
+      </select></label>
+    <p class="hint">Always on: fidelity, overlaps, arrows, contrast, grayscale, colour-blind, abbreviations; layout auto-fix ≤ 3 rounds (logged).</p>
+
+    <div class="section-title">Colour</div>
+    <div class="palettes" id="palettes"></div>
+    <label class="field"><span>Colour by</span>
+      <select id="colorBy">
+        <option value="type">Layer type</option>
+        <option value="module">Module</option>
+        <option value="single">Single shade</option>
+      </select></label>
+
+    <div class="section-title">Text</div>
+    <label class="field"><span>Text scale</span>
+      <select id="textScale">
+        <option value="0">Default (10 / 9 / 8 pt)</option>
+        <option value="1">+1 pt</option>
+        <option value="2">+2 pt</option>
+      </select></label>
+    <label class="field"><span>Legend</span>
+      <select id="legend">
+        <option value="prompt">Follow prompt</option>
+        <option value="yes">Show</option>
+        <option value="no">Hide</option>
+      </select></label>
+    <label class="field"><span>Row wrapping</span>
+      <select id="wrap">
+        <option value="snake">Snake (short arrows)</option>
+        <option value="z">Left-to-right</option>
+      </select></label>
+    <p class="hint">Times New Roman, bold; maths in regular weight.</p>
+
+    <div class="section-title">Export</div>
+    <label class="field"><span>Resolution</span><select id="dpi"></select></label>
+    <label class="field"><span>Figure</span><select id="exportFigure"><option value="all">All figures</option></select></label>
+    <div class="exports">
+      <button class="btn" data-fmt="svg">SVG</button>
+      <button class="btn" data-fmt="png">PNG</button>
+      <button class="btn" data-fmt="jpeg">JPEG</button>
+      <button class="btn" data-fmt="pdf" title="Vector PDF, fonts embedded">PDF</button>
+      <button class="btn" data-fmt="eps" title="Vector EPS (text as outlines)">EPS</button>
+      <button class="btn" data-fmt="pptx" title="PowerPoint with editable shapes (All figures = one slide each)">PPTX</button>
+      <button class="btn" data-fmt="tikz" title="LaTeX / TikZ source (.tex, compiles with pdflatex)">TikZ</button>
+    </div>
+    <button class="btn primary block" id="btnAll">Download all (ZIP)</button>
+    <button class="btn block" id="btnPreview">Preview PNG (150 DPI)</button>
+    <a class="link" href="/api/gallery.svg?d3=1" target="_blank" rel="noopener">Shape library (88 shapes)</a>
+  </aside>
+</div>
+
+<footer class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div class="tabs">
+      <button class="tab active" data-dtab="report">Validation</button>
+      <button class="tab" data-dtab="log">Log</button>
+    </div>
+    <div class="fidelity" id="fidelity"></div>
+    <button class="btn icon" id="drawerToggle" title="Show / hide" data-icon="down"></button>
+  </div>
+  <div class="drawer-body" id="dtab-report"><p class="muted">Generate a diagram to see the checks.</p></div>
+  <div class="drawer-body hidden" id="dtab-log"></div>
+</footer>
+
+<script src="/web/icons.js"></script>
+<script src="/web/editor.js"></script>
+<script src="/web/app.js"></script>
+</body>
+</html>

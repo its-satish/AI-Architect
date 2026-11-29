@@ -1,0 +1,178 @@
+# Converted from PISF.txt by archdiag.importer — level: medium
+# Suggested settings: mode module, size ieee-2col
+
+## DIAGRAM
+title: PISF-Net for Brain Tumour Segmentation
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- Xraw: Scan (4 modalities) [dims=4x182x218x182]
+
+## MODULE preprocessing: Preprocessing & data statistics
+keep_in_summary: prep, prior
+components:
+  - prep: nibabel · RAS reorient
+  - prior: log $\pi^T$ fold 0, fixed buffer, not trained
+flow:
+  in -> prep --> prior -> out
+
+## MODULE ukan_ep_conv: UKAN-EP conv encoder (from scratch)
+purpose: D_ConvLayer3D = (3³ conv, BN, ReLU) × 2
+keep_in_summary: X, encoder1, encoder2, encoder3
+components:
+  - X: X (B = 2) [shape=tensor] [dims=4x128x128x128]
+  - encoder1: encoder1 4→16 [dims=16x64x64x64]
+  - encoder2: encoder2 16→32 [dims=32x32x32x32]
+  - encoder3: encoder3 32→128 [dims=128x16x16x16]
+flow:
+  in -> X -> encoder1 -> encoder2 -> encoder3 -> out
+
+## MODULE tok_kan_stages: Tok-KAN stages, bottleneck, KAN decoder
+purpose: UKAN-EP, unmodified; KANLinear (B-spline grid 5, order 3) → DWConv 3³, BN, ReLU, × 3
+keep_in_summary: x8, patch_embed3, patch_embed4, decoder1, decoder3
+components:
+  - dk1: decoder1 out [shape=tensor] [dims=160x8x8x8]
+  - x8: x$_8$ [shape=tensor] [dims=128x16x16x16]
+  - patch_embed3: patch_embed3 3³ s2 [dims=160x8x8x8]
+  - patch_embed4: patch_embed4 s2 [dims=256x4x4x4]
+  - decoder1: decoder1 256→160
+  - decoder2: decoder2 160→128
+  - decoder3: decoder3 128→32 [dims=32x32x32x32]
+flow:
+  in -> patch_embed3
+  patch_embed3 -> patch_embed4 -> decoder1 -> dk1
+  dk1 -> decoder2 -> x8 -> decoder3 -> out
+  patch_embed3 --> dk1
+
+## MODULE stage_heads: Stage heads — head8
+keep_in_summary: h8, up8
+components:
+  - h8: head8 [dims=5x16x16x16]
+  - up8: trilinear ×2 [dims=5x32x32x32]
+flow:
+  in -> h8 -> up8 -> out
+
+## MODULE pisf4: PISF 1/4 (16,950 params)
+keep_in_summary: q1, q2, lpres, q6, q7
+components:
+  - q1: (i) 1×1×1 proj → 32 [dims=32x32x32x32]
+  - q2: (ii) P = softmax$_k$(a) [dims=5x32]
+  - q3: (iii) equal-weight contrast [dims=5x32]
+  - q4: (iv) g$_s$ : Linear 136→64 [dims=6x35]
+  - q5: (v) h$_s$ : Linear 33→1 [dims=5x35]
+  - lpres: ℓ$^{pres}_{1/4}$ (4) [shape=vector]
+  - q6: (vi) q = 1 − P$_{bg}$ [dims=5x32x32x32]
+  - q7: (vii) W$_l$ = Σ$_k$R$_k$ α̃$_{k,l}$ β̃$_k$ [dims=32x32x32x32]
+flow:
+  in -> q1 -> q2 -> q3 -> q4 -> q5
+  q5 -> q6 -> q7 -> out
+  q5 -> lpres -> out
+
+## MODULE tok_kan_stages2: Tok-KAN stages & KAN decoder — decoder4
+keep_in_summary: cat4, dec4
+components:
+  - cat4: Concat [dims=96x32x32x32]
+  - dec4: decoder4 96→48 [dims=48x64x64x64]
+flow:
+  in -> cat4 -> dec4 -> out
+
+## MODULE stage_heads2: Stage heads — head4
+keep_in_summary: h4, up4
+components:
+  - h4: head4 [dims=5x32x32x32]
+  - up4: trilinear ×2 [dims=5x64x64x64]
+flow:
+  in -> h4 -> up4 -> out
+
+## MODULE pisf2: PISF 1/2 (10,966 params)
+keep_in_summary: r1, r2, lpres2, r6, r7
+components:
+  - r1: (i) 1×1×1 proj → 16 [dims=16x64x64x64]
+  - r2: (ii) P = softmax$_k$(a) [dims=5x16]
+  - r3: (iii) equal-weight contrast [dims=5x16]
+  - r4: (iv) g$_s$ : Linear 104→64 [dims=6x19]
+  - r5: (v) h$_s$ : Linear 49→1 [dims=5x19]
+  - lpres2: ℓ$^{pres}_{1/2}$ (4) [shape=vector]
+  - r6: (vi) q = 1 − P$_{bg}$ [dims=5x64x64x64]
+  - r7: (vii) W$_l$ = Σ$_k$R$_k$ α̃$_{k,l}$ β̃$_k$ [dims=16x64x64x64]
+flow:
+  in -> r1 -> r2 -> r3 -> r4 -> r5
+  r5 -> r6 -> r7 -> out
+  r5 -> lpres2 -> out
+
+## MODULE tok_kan_stages3: Tok-KAN stages & KAN decoder — decoder5
+keep_in_summary: cat2, dec5, fin
+components:
+  - cat2: Concat [dims=80x64x64x64]
+  - dec5: decoder5 80→16 [dims=16x128x128x128]
+  - fin: final
+flow:
+  in -> cat2 -> dec5 -> fin -> out
+
+## MODULE segmentation: Segmentation output
+keep_in_summary: lg, sm
+components:
+  - lg: $\ell$ [shape=tensor] [dims=5x128x128x128]
+  - sm: softmax$_k$
+flow:
+  in -> lg -> sm -> out
+
+## MODULE losses: Losses
+keep_in_summary: Lpres, Lseg, Lds, Ltot
+components:
+  - Lpres: $\mathcal{L}_{pres}$ = BCE(σ(ℓ$^{pres}_s$), 1[n$_k$ ≥ r$_s^3$])
+  - Lseg: $\mathcal{L}_{seg}$ = Dice(p, y) + CE(p, y)
+  - Lds: $\mathcal{L}_{DS}$ = ½ Σ$_h$ $\mathcal{L}_{seg}$(Up$_{128³}$(a$^{(h)}$), y)
+  - Ltot: Total loss $\mathcal{L}$
+flow:
+  in -> Lpres
+  in -> Lseg
+  in -> Lds
+  Lpres ..> op:sum#sigma [label="×0.1"]
+  Lseg ..> op:sum#sigma [label="×1"]
+  Lds ..> op:sum#sigma [label="×0.3"]
+  op:sum#sigma ..> Ltot -> out
+
+## CONNECTIONS
+- Xraw -> preprocessing.in
+- preprocessing.prep -> ukan_ep_conv.in
+- ukan_ep_conv.out -> tok_kan_stages.in
+- ukan_ep_conv.out --> tok_kan_stages.x8
+- tok_kan_stages.x8 -> stage_heads.in
+- ukan_ep_conv.encoder1 -> pisf4.in
+- ukan_ep_conv.encoder2 -> pisf4.in
+- ukan_ep_conv.out -> pisf4.in
+- tok_kan_stages.out -> pisf4.q2
+- stage_heads.out -> pisf4.q2
+- stage_heads.out -> pisf4.q6
+- preprocessing.out -> pisf4.q6
+- pisf4.q7 -> tok_kan_stages2.in
+- tok_kan_stages.out -> tok_kan_stages2.in
+- ukan_ep_conv.encoder2 --> tok_kan_stages2.in
+- tok_kan_stages2.cat4 -> stage_heads2.in
+- ukan_ep_conv.encoder1 -> pisf2.in
+- ukan_ep_conv.encoder2 -> pisf2.in
+- ukan_ep_conv.out -> pisf2.in
+- stage_heads2.out -> pisf2.r2
+- tok_kan_stages2.out -> pisf2.r2
+- stage_heads2.out -> pisf2.r6
+- preprocessing.out -> pisf2.r6
+- tok_kan_stages3.out -> segmentation.in
+- segmentation.out -> out
+- pisf2.r7 -> tok_kan_stages3.in
+- tok_kan_stages2.out -> tok_kan_stages3.in
+- ukan_ep_conv.encoder1 --> tok_kan_stages3.in
+- pisf2.lpres2 ..> losses.Lpres
+- pisf4.lpres ..> losses.Lpres
+- segmentation.out ..> losses.Lseg
+- stage_heads.h8 ..> losses.Lds
+- stage_heads2.h4 ..> losses.Lds
+
+## OUTPUTS
+- out: Label map $\hat{y}$ [shape=image]
+
+## EMPHASIS
+highlight: pisf4, pisf2
+legend: yes

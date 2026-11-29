@@ -1,0 +1,67 @@
+## DIAGRAM
+title: HybridViT for Leaf Disease Classification
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- img: Input Image [shape=image] [dims=224x224x3]
+
+## MODULE cnn: CNN Stem
+purpose: Extracts local texture features
+components:
+  - c1: Conv2D 3->64 k3 s2 [dims=112x112x64]
+  - b1: BatchNorm
+  - r1: ReLU
+  - c2: Conv2D 64->128 k3 s2 [dims=56x56x128]
+  - p1: MaxPool 2x2 [dims=28x28x128]
+flow:
+  in -> c1 -> b1 -> r1 -> c2 -> p1 -> out
+
+## MODULE tok: Patch Tokenizer
+purpose: Turns feature maps into position-aware tokens
+components:
+  - flat: Flatten + Linear 128->256 [dims=784x256]
+  - pos: Positional Encoding [shape=positional-encoding]
+flow:
+  in -> flat
+  (flat, pos) -> op:add#pe -> out
+
+## MODULE enc: Transformer Encoder
+purpose: Models global context across tokens
+repeat: 6
+keep_in_summary: mha, ffn
+components:
+  - ln1: LayerNorm
+  - mha: Multi-Head Attention h=8 [shape=multi-head-attention]
+  - ln2: LayerNorm
+  - ffn: Feed-Forward 256->1024->256
+flow:
+  in -> ln1 -> mha -> op:add#r1
+  in --> op:add#r1
+  op:add#r1 -> ln2 -> ffn -> op:add#r2
+  op:add#r1 --> op:add#r2
+  op:add#r2 -> out
+
+## MODULE head: Classification Head
+purpose: Pools tokens and predicts the class
+components:
+  - gap: Global Average Pool [dims=256]
+  - fc: Linear 256->38
+  - sm: Softmax
+flow:
+  in -> gap -> fc -> sm -> out
+
+## CONNECTIONS
+- img -> cnn.in
+- cnn.out -> tok.in [label="$F \in \mathbb{R}^{28\times28\times128}$"]
+- tok.out -> enc.in [label="784 tokens"]
+- enc.out -> head.in
+- head.out -> pred
+
+## OUTPUTS
+- pred: 38 disease classes [shape=vector]
+
+## EMPHASIS
+highlight: enc
+legend: yes

@@ -1,0 +1,39 @@
+## DIAGRAM
+title: Convolutional VAE for Digits
+kind: neural-network
+direction: LR
+
+## INPUTS
+- x: Digit image [dims=28x28x1]
+
+## MODULE enc: Encoder
+purpose: Maps an image to the parameters of a Gaussian
+components:
+  - c1: Conv2d 1->32 k4 s2 [dims=14x14x32]
+  - a1: LeakyReLU 0.2
+  - c2: Conv2d 32->64 k4 s2 [dims=7x7x64]
+  - fl: Flatten
+  - mu: Linear 3136->16
+  - lv: Linear 3136->16
+  - z: Sampler z = mu + sigma * eps
+flow:
+  in -> c1 -> a1 -> c2 -> fl -> (mu, lv) -> z -> out
+
+## MODULE dec: Decoder
+purpose: Reconstructs the image from z
+components:
+  - fc: Linear 16->3136
+  - un: Unflatten 64x7x7 [dims=7x7x64]
+  - t1: ConvTranspose2d 64->32 k4 s2 [dims=14x14x32]
+  - t2: ConvTranspose2d 32->1 k4 s2 [dims=28x28x1]
+  - sg: Sigmoid
+flow:
+  in -> fc -> un -> t1 -> t2 -> sg -> out
+
+## CONNECTIONS
+- x -> enc.in
+- enc.out -> dec.in
+- dec.out -> xr
+
+## OUTPUTS
+- xr: Reconstruction [dims=28x28x1]

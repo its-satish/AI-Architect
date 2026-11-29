@@ -1,0 +1,62 @@
+## DIAGRAM
+title: Graph-Enhanced Swin Classifier
+kind: neural-network
+direction: LR
+
+## INPUTS
+- img: RGB image [dims=224x224x3]
+
+## MODULE stem: Patch Stem
+purpose: Splits the image into embedded patches
+components:
+  - pp: Patch Partition 4x4
+  - le: Linear Embedding 48->96 [dims=3136x96]
+flow:
+  in -> pp -> le -> out
+
+## MODULE swin: Swin Stage
+purpose: Local window attention with shifted windows
+repeat: 2
+components:
+  - n1: LayerNorm
+  - wmsa: W-MSA window=7 heads=3
+  - n2: LayerNorm
+  - mlp: MLP 96->384->96
+  - pm: Patch Merging 2x2 [dims=784x192]
+flow:
+  in -> n1 -> wmsa -> op:add#a
+  in --> op:add#a
+  op:add#a -> n2 -> mlp -> op:add#b
+  op:add#a --> op:add#b
+  op:add#b -> pm -> out
+
+## MODULE se: Channel Recalibration
+purpose: Squeeze-and-excitation channel gating
+components:
+  - sq: Squeeze GAP
+  - ex: Excitation FC 192->12->192
+  - gate: Sigmoid Gate
+flow:
+  in -> sq -> ex -> gate -> op:mul#s
+  in --> op:mul#s
+  op:mul#s -> out
+
+## MODULE gnn: Graph Reasoning
+purpose: Reasons over a patch graph
+components:
+  - gc1: GCNConv 192->64
+  - gc2: GATConv 64->64 heads=4
+  - gp: Global Mean Pool
+  - cls: Classifier 64->10
+flow:
+  in -> gc1 -> gc2 -> gp -> cls -> out
+
+## CONNECTIONS
+- img -> stem.in
+- stem.out -> swin.in
+- swin.out -> se.in
+- se.out -> gnn.in
+- gnn.out -> y
+
+## OUTPUTS
+- y: 10 classes [shape=vector]

@@ -1,0 +1,37 @@
+# Converted from OCG.txt by archdiag.importer — level: small
+# Suggested settings: mode module, size ieee-1col
+
+## DIAGRAM
+title: OCG-Net v3
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- inp: Endoscopic
+
+## MODULE net: OCG-Net v3
+keep_in_summary: input_image, swin_t_fine, c0_field_of_view, c1_learnable, tkca, classification
+components:
+  - input_image: Input image
+  - swin_t_fine: Swin-T, fine-tuned
+  - c0_field_of_view: C0 - field-of-view / burned-in-overlay mask
+  - c1_learnable: C1 - learnable structure-tensor field in Log-Euclidean tangent coordinates
+  - tkca: TKCA
+  - classification: Classification head
+flow:
+  in -> input_image
+  input_image -> swin_t_fine -> c1_learnable
+  input_image -> c0_field_of_view -> c1_learnable
+  c1_learnable -> tkca -> classification -> out
+
+## CONNECTIONS
+- inp -> net.in
+- net.out -> outc
+
+## OUTPUTS
+- outc: Class posterior
+
+## EMPHASIS
+highlight: tkca
+legend: yes

@@ -1,0 +1,46 @@
+## DIAGRAM
+title: LSTM Seq2Seq with Attention for Load Forecasting
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- seq: Past 96 h load [shape=token-row]
+
+## MODULE encoder: Encoder
+purpose: Summarises the input sequence
+components:
+  - emb: Linear Embedding 1->64
+  - lstm1: BiLSTM 64->128
+flow:
+  in -> emb -> lstm1 -> out
+
+## MODULE attn: Attention
+purpose: Weights encoder states for each decoder step
+components:
+  - score: Score Linear 256->1
+  - ctx: Context Vector [shape=latent]
+flow:
+  in -> score -> op:softmax#a -> op:mul#w -> op:sum#s -> ctx -> out
+  in --> op:mul#w
+
+## MODULE decoder: Decoder
+purpose: Generates the 24 h forecast step by step
+components:
+  - dlstm: LSTM 128->128
+  - proj: Linear 128->1
+flow:
+  in -> dlstm -> proj -> out
+  proj ..> dlstm [label="next step"]
+
+## CONNECTIONS
+- seq -> encoder.in
+- encoder.out -> attn.in
+- attn.out -> decoder.in
+- decoder.out -> forecast
+
+## OUTPUTS
+- forecast: Next 24 h load [shape=vector]
+
+## EMPHASIS
+legend: yes

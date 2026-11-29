@@ -1,0 +1,36 @@
+# Converted from CLASP.txt by archdiag.importer — level: small
+# Suggested settings: mode module, size ieee-1col
+
+## DIAGRAM
+title: CLASP (Class-conditional Lasso-Anchored Subspace Pairing)
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- Xraw: NetFlow v2 record [dims=N×45]
+
+## MODULE net: CLASP
+keep_in_summary: preprocessing, ccdl, synth, tabm_backbone, prediction_head, prior_power, decision
+components:
+  - preprocessing: Preprocessing
+  - ccdl: CC-Deep-Lasso
+  - synth: Donor-Anchored Subspace Synthesis
+  - tabm_backbone: TabM backbone
+  - prediction_head: Prediction head
+  - prior_power: Prior-power calibration
+  - decision: Decision
+flow:
+  in -> ccdl -> synth -> preprocessing -> out
+  in -> tabm_backbone -> prediction_head -> prior_power -> decision -> out
+
+## CONNECTIONS
+- Xraw -> net.preprocessing
+- net.decision -> out
+
+## OUTPUTS
+- out: Predicted attack class
+
+## EMPHASIS
+highlight: ccdl, synth
+legend: yes

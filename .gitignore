@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+Github.txt
+
+# Archives & Runtime Outputs
+*.zip
+*.7z
+archdiagram/archdiagram/out/
+archdiagram/archdiagram/userdata/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

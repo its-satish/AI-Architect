@@ -1,0 +1,134 @@
+# ARCHITECTURE FIGURE — CLASP (Class-conditional Lasso-Anchored Subspace Pairing)
+#
+# MODE: ILLUSTRATIVE — placeholder numbers, not measured results.
+# Source: no schema-valid results.json at
+#   /home/satish/Work/research-system/projects/ids-shasi/p5-code/results/results.json
+# Regenerate with mode=real after /p5-code.
+# Scope of that banner: it is set by the absence of results.json only. Every shape, layer spec and
+# hyperparameter drawn below is sourced from docs/flow.md, p5-code/config/config.json or
+# p5-code/params/nf_unsw_nb15_v2.json. Nothing here is a plausible-looking default.
+#
+# TOPIC (verbatim from project-config.json): Intrusion Detection and classification
+# SOURCE: docs/flow.md (authoritative, contract C9)
+# Shapes are the NF-UNSW-NB15-v2 instantiation (K = 10), the arm P4 validated.
+#
+# Layout: row 1 y=42 main pipeline · row 2 y=112 CC-Deep-Lasso · row 3 y=190 synthesis
+# Channels: 66 bracket · 70 loss run · 72/76 left risers · 80 synthetic append · 84 union U
+#           136 F_c hand-off · 130/134 selector-loss runs
+
+canvas width=384 height=244 scale=0.1 dpi=100 fit=false background=white fontsize=11
+
+# =====================================================================
+# ROW 1 — MAIN PIPELINE   (M1 input · M2 preprocessing · M5 TabM · M6 head · M7 calibration · M8 output)
+# =====================================================================
+
+# M1 — Input: one NetFlow v2 record
+fmap Xraw "N×45" at=22,42 colors=stage1 label="NetFlow v2 record"
+
+# M2 — Preprocessing (one block-level slab, no internal layers)
+conv prep "Drop IPs + Label\ninf→nan→0, drop const\nDedup BEFORE split\nStratified 70/15/15 (seed 42)\nQuantileTransformer (train fit)" right_of=Xraw gap=8 w=11 h=40 depth=2.2 color=stage2_l fontsize=9
+fmap Xtr "1390721×41" right_of=prep gap=8 colors=stage2 label="X$_{train}$" label_pos=above
+conv cap "Majority cap\n150,000 / class\ntrain only" right_of=Xtr gap=6 w=6.4 h=17 depth=1.8 color=stage2_l fontsize=9
+fmap Xcap "202555×41" right_of=cap gap=6 colors=stage2 label="X$^{capped}_{train}$" label_pos=above
+
+# synthetic rows from M4 are appended here
+op plus "⊕" right_of=Xcap gap=7 r=1.8
+fmap Xa "219725×41" right_of=plus gap=7 colors=stage2 label="X$_a$"
+
+# M5 — TabM backbone (ADAPTED). Per-block hidden shape is not stated in any project source.
+conv idx "Index by U\n41 → 37 cols" right_of=Xa gap=6 w=3.4 h=15 depth=1.8 color=op fontsize=9
+fmap XU "B×37" right_of=idx gap=6 colors=stage3
+conv t1 "BatchEnsemble block 1\nd$_{block}$ 512 · k = 8\nReLU · Dropout 0.3614" right_of=XU gap=6 w=6.4 h=22 depth=1.8 color=stage3_l fontsize=9
+conv t2 "BatchEnsemble block 2\nd$_{block}$ 512 · k = 8\nReLU · Dropout 0.3614" right_of=t1 gap=3.5 w=6.4 h=22 depth=1.8 color=stage3_l fontsize=9
+conv t3 "BatchEnsemble block 3\nd$_{block}$ 512 · k = 8\nReLU · Dropout 0.3614" right_of=t2 gap=3.5 w=6.4 h=22 depth=1.8 color=stage3_l fontsize=9
+conv thead "Linear 512→10\nper submodel" right_of=t3 gap=4 w=3.4 h=16 depth=1.8 color=stage3_l fontsize=9
+fmap Z "B×8×10" right_of=thead gap=6 colors=stage3 label="logits" label_pos=above
+bracket brT XU thead y=66 inset=0.6 label="TabM — 3 blocks × d$_{block}$ 512, BatchEnsemble k = 8"
+
+# M6 — Prediction head (STANDARD)
+conv msm "Softmax over classes\nmean over k = 8" right_of=Z gap=6 w=3.8 h=19 depth=1.8 color=stage4_l fontsize=9
+fmap P "N×10" right_of=msm gap=6 colors=stage4 label="$\hat{p}$"
+
+# M7 — Prior-power calibration (ADAPTED, fitted on val) feeds the weight vector in from above
+op odot "⊙" right_of=P gap=7 r=1.8
+fmap w "10" x=odot y=26 colors=stage5 label="w = $\pi^{\tau_{test}}$" label_pos=right
+block cal "Prior-power calibration  ·  fit on val macro-F1\n61-pt grid on [−1.5, 1.5]   ·   $\tau_{test}$ = +0.35" x=odot y=14 w=50 h=11 color=stage5_l edge=black lw=0.7 rounded=0.5 fontsize=9
+
+# M8 — Decision
+conv am "argmax$_c$" right_of=odot gap=7 w=3 h=12 depth=1.8 color=op fontsize=9
+block out "Predicted attack class\n$\hat{y} \in \{0,…,9\}$" right_of=am gap=6 w=23 h=10 color=white edge=black lw=1.5 bold=true fontsize=11 rounded=0.3
+
+chain Xraw -> prep -> Xtr -> cap -> Xcap -> plus -> Xa -> idx -> XU -> t1 -> t2 -> t3 -> thead -> Z -> msm -> P
+chain odot -> am -> out
+arrow P -> odot
+arrow P.top -> cal.bottom@0.28
+arrow cal.bottom@0.5 -> w.top
+arrow w.bottom -> odot.top
+
+# =====================================================================
+# ROW 2 — M3  CC-Deep-Lasso   (proposed; fit is training-only, product U is used at inference)
+# =====================================================================
+conv probe "Probe MLP 41→256→256→10\nReLU · AdamW · 20 ep\nbatch 16,384 · lr 1e-3 · fp32" at=22,112 w=6.4 h=27 depth=1.8 color=opn fontsize=9
+fmap gt "B×41" right_of=probe gap=6 colors=novel label="g$_{ij}$ = ∂$\mathcal{L}_i$/∂x$_{ij}$"
+conv om "Class-balanced\ngroup-lasso $\Omega$\n$\lambda_{jac}$ = 0.01 · warmup 3 ep" right_of=gt gap=6 w=6.4 h=25 depth=1.8 color=opn fontsize=9
+conv sp "Scoring pass\n$s_c(j)$ · no graph" right_of=om gap=6 w=3.6 h=18 depth=1.8 color=opn fontsize=9
+fmap sc "10×41" right_of=sp gap=6 colors=novel label="s (per-class scores)"
+conv tn "top-$n_{feat}$\n$n_{feat}$ = 21" right_of=sc gap=6 w=3.4 h=15 depth=1.8 color=opn fontsize=9
+fmap Fc "10×21" right_of=tn gap=6 colors=novel label="F$_c$ (per-class subspace)" label_pos=above
+conv un "Union  $\cup_c$ F$_c$" right_of=Fc gap=6 w=3.2 h=14 depth=1.8 color=opn fontsize=9
+fmap U "37" right_of=un gap=6 colors=novel label="U"
+chain probe -> gt -> om -> sp -> sc -> tn -> Fc -> un -> U
+panel ccdl members=probe,gt,om,sp,sc,tn,Fc,un,U label="CC-Deep-Lasso   (fit: training-only  ·  subset U: used at inference)" pad=4 pad_top=6 color=panel alpha=0.4 edge=panel_edge lw=1.8 dashed=false label_loc=inside fontsize=12 z=0.4
+
+# =====================================================================
+# ROW 3 — M4  Donor-Anchored Subspace Synthesis   (proposed; entirely training-only)
+# =====================================================================
+fmap Xc "n$_c$×41" at=22,190 colors=stage2 label="X$_c$"
+conv ec "ECDF → Gaussian latent\n$z = \Phi^{-1}$(rank/(n$_c$+1))" right_of=Xc gap=6 w=4.2 h=25 depth=1.8 color=opn fontsize=9
+fmap Zl "n$_c$×41" right_of=ec gap=5 colors=novel label="Z"
+conv lw "Ledoit-Wolf shrinkage\n→ corr R · PSD repair" right_of=Zl gap=5 w=4 h=23 depth=1.8 color=opn fontsize=9
+fmap R "41×41" right_of=lw gap=5 colors=novel label="R"
+conv dn "Donor row draw\nidx ~ $\mathcal{U}\{1,…,n_c\}$\nverbatim copy" right_of=R gap=5 w=6.4 h=23 depth=1.8 color=opn fontsize=9
+fmap dz "1×41" right_of=dn gap=5 colors=stage2 label="real donor row"
+conv cg "Conditional Gaussian on F$_c$\n$A = R_{RR}^{-1} R_{RF}$" right_of=dz gap=5 w=4.2 h=25 depth=1.8 color=opn fontsize=9
+conv rn "Latent renormalisation\n→ unit variance" right_of=cg gap=5 w=3.8 h=21 depth=1.8 color=opn fontsize=9
+conv ie "Inverse-ECDF\nwrite F$_c$ cols only\n→ 21 regen + 20 real" right_of=rn gap=5 w=6.4 h=24 depth=1.8 color=opn fontsize=9
+fmap Xsyn "n$_c$×41" right_of=ie gap=6 colors=novel label="X$^{syn}_c$"
+chain Xc -> ec -> Zl -> lw -> R -> dn -> dz -> cg -> rn -> ie -> Xsyn
+
+# donor anchoring: the 20 columns outside F_c are carried through unchanged
+arrow dz.top -> Xsyn.top route=vhv via=170 color=skip dashed=true label="20 retained cols (real)" label_side=above fontsize=9
+# the module re-runs for each minority class
+arrow ie.bottom -> ec.bottom route=vhv via=214 dashed=true label="× per minority class  (7 of 10 on NF)" label_side=below fontsize=9
+panel synth members=Xc,ec,Zl,lw,R,dn,dz,cg,rn,ie,Xsyn y1=222 label="Donor-Anchored Subspace Synthesis   (training-only  ·  per minority class)" pad=4 pad_top=20 color=panel alpha=0.4 edge=panel_edge lw=1.8 dashed=false label_loc=inside fontsize=12 z=0.4
+
+# =====================================================================
+# CROSS-ROW WIRING
+# =====================================================================
+arrow Xcap.bottom -> probe.left waypoints="89.9,76|11.5,76|11.5,112" label="X$^{capped}_{train}$ + y" fontsize=9
+arrow U.top -> idx.bottom route=vhv via=84 label="U" fontsize=9
+arrow Xtr.bottom -> Xc.left waypoints="58.8,72|8,72|8,190" label="minority rows only (< 10,000)" label_seg=0 label_t=0.5 fontsize=9
+arrow Fc.bottom -> cg.top waypoints="94.2,143|100.7,143" label="F$_c$" fontsize=9
+arrow Xsyn.right -> plus.bottom waypoints="160,190|160,80|104.1,80" label="X$^{syn}$ appended  (+17,170 rows)" fontsize=9
+
+# =====================================================================
+# LOSSES — two separately optimised objectives, not one sum.
+# Stage 1 trains the selector probe; stage 2 trains the classifier. No term is shared.
+# =====================================================================
+block Lce "CE($f_\theta$(X), y)" at=196,150 w=32 h=8 color=white edge=loss dashed=true lw=1.2 fontsize=11 rounded=0.3
+block Lom "$\Omega = \sum_j (\sum_c n_c^{-1} \sum_{i \in c} g_{ij}^2)^{1/2}$" right_of=Lce gap=4 w=52 y=150 h=8 color=white edge=loss dashed=true lw=1.2 fontsize=11 rounded=0.3
+arrow probe.bottom -> Lce.top route=vhv via=134 color=loss dashed=true
+arrow om.bottom -> Lom.top route=vhv via=140 color=loss dashed=true
+op sg "Σ" at=232,170 r=2
+block Lsel "$\mathcal{L}_{sel}$   (stage 1 — selector)" right_of=sg gap=10 w=48 h=8 color=white edge=loss dashed=true lw=1.5 bold=true fontsize=11 rounded=0.3
+arrow Lce.bottom -> sg.top route=vhv via=160 color=loss dashed=true label="×1" label_seg=0 fontsize=9
+arrow Lom.bottom -> sg.top route=vhv via=160 color=loss dashed=true label="×0.01  ($\lambda_{jac}$)" label_seg=0 fontsize=9
+arrow sg -> Lsel color=loss dashed=true
+
+block Lmain "$\mathcal{L}_{main}$ = mean$_{b,m}$ CE($z_{b,m}$ + $\tau_{train}$ log $\pi$,  $y_b$)    ·    $\tau_{train}$ = 0.6436    (stage 2 — classifier)" at=250,214 w=118 h=8 color=white edge=loss dashed=true lw=1.5 bold=true fontsize=11 rounded=0.3
+arrow Z.bottom -> Lmain.right waypoints="199.8,70|330,70|330,214" color=loss dashed=true
+
+# =====================================================================
+# LEGEND — declared last
+# =====================================================================
+legend key items="stage1:Input flow record|stage2:Preprocessing|novel:Proposed module|stage3:TabM backbone|stage4:Prediction head|stage5:Prior-power calibration|box:loss:Loss term|dash:skip:Retained donor columns|dash:loss:Loss path" fontsize=11

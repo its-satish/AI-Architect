@@ -1,0 +1,150 @@
+# OCG-Net v3 — architecture figure
+# MODE: ILLUSTRATIVE — placeholder numbers, not measured results.
+# Source: no schema-valid results.json at projects/lalitha-3-gastro/p5-code/results/results.json.
+# TOPIC (verbatim, project-config.json): Gastro Intestinal Disease
+# SOURCE: docs/flow.md (authoritative, contract C9)
+#
+# Lane A (y=52)  input, preprocessing, Swin-T taps            M1 M2 M4
+# Lane B (y=128) C0 mask, then C1 structure-tensor field      M3 M5
+# Lane C (y=212) TKCA (proposed) and classifier head          M6 M7
+# Channels: y=82 F4 tap, y=88 X tap, y=145 M4 dip, y=22/27 backbone taps (top),
+#           y=186/190 geometry into TKCA, y=196 backbone GAP into the head.
+
+canvas width=384 height=346 scale=0.1 dpi=100 fit=false background=white fontsize=11
+
+# =====================================================================
+# LANE A — M1 input · M2 preprocessing · M4 Swin-T backbone taps
+# =====================================================================
+block inp "Endoscopic\nRGB frame" at=22,52 w=15 h=11 color=white edge=black lw=1.5 bold=true fontsize=11 rounded=0.3
+conv prep "Preprocess\n224 x 224\nImageNet norm" right_of=inp gap=7 w=6.5 h=17 depth=1.8 color=stage1_l fontsize=10
+fmap X "3x224x224" right_of=prep gap=7 colors=stage1 label="X" label_pos=above
+arrow inp -> prep
+arrow prep -> X
+
+fmap F4  "96x56x56"  right_of=X   gap=26 colors=stage3 label="F$_4$  features[1]" label_pos=above
+fmap F8  "192x28x28" right_of=F4  gap=26 colors=stage3 label="F$_8$  features[3]"
+fmap F32 "768x7x7"   right_of=F8  gap=26 colors=stage3 label="F$_{32}$  features[7]"
+arrow X   -> F4  label="PatchEmbed 4x4\n+ Stage 1"
+arrow F4  -> F8  label="Stage 2\n+ PatchMerging"
+arrow F8  -> F32 label="Stages 3-4\n+ PatchMerging"
+bracket brB F4 F32 y=72 inset=0.6 label="Swin-T, fine-tuned"
+
+conv gapB "GAP\n7 x 7" at=290,52 w=3.5 h=12 depth=1.8 color=stage3_l fontsize=10
+vector g32 label="768" label_pos=above right_of=gapB gap=6 h=13 color=stage3
+arrow F32 -> gapB label="mean-pool over 7 x 7"
+arrow gapB -> g32
+
+text eqPre "train: RandomResizedCrop 224 (scale 0.7-1.0) + HorizontalFlip p = 0.5   |   eval: Resize 255 -> CenterCrop 224   |   ImageNet mean/std   |   batch 32" at=222,38 fontsize=9 italic=true
+text capBB "backbone: torchvision swin_t, Swin_T_Weights.IMAGENET1K_V1, 27.5M params, fully fine-tuned (no frozen stages), NHWC" at=222,66 fontsize=9 italic=true
+
+# =====================================================================
+# LANE B — M3 (C0 mask) then M5 (C1 structure-tensor field)
+# =====================================================================
+conv c0a "Un-normalise\n-> 0-255" at=30,128 w=4 h=13 depth=1.8 color=stage2_l fontsize=10
+conv c0b "max$_c$ >= 16" right_of=c0a gap=5 w=3 h=12 depth=1.8 color=stage2_l fontsize=10
+conv c0c "Closing k = 5" right_of=c0b gap=5 w=3 h=13 depth=1.8 color=stage2_l fontsize=10
+conv c0d "Overlay removal\ng>80, g-r>40\ng-b>40, dilate 3" right_of=c0c gap=5 w=5 h=16 depth=1.8 color=stage2_l fontsize=10
+fmap M0 "1x224x224" right_of=c0d gap=6 colors=stage2 label="M$_0$"
+conv c0e "Area pool 56x56\ncoverage in [0,1]" right_of=M0 gap=6 w=4 h=15 depth=1.8 color=stage2_l fontsize=10
+conv c0f "Erode 1 px" right_of=c0e gap=5 w=3 h=12 depth=1.8 color=stage2_l fontsize=10
+fmap M4 "1x56x56" right_of=c0f gap=6 colors=stage2 label="M$_4$" label_pos=above
+chain c0a -> c0b -> c0c -> c0d -> M0 -> c0e -> c0f -> M4
+bracket brC0 c0a M4 y=153 inset=0.6 label="C0 - field-of-view / burned-in-overlay mask   (no learned parameters)"
+
+conv c1a "Conv1x1 96->8\n+ BN   (K = 8)" right_of=M4 gap=13 w=4 h=15 depth=1.8 color=stage4_l fontsize=10
+fmap Z "8x56x56" right_of=c1a gap=5 colors=stage4 label="Z"
+conv c1b "Scharr $S_x$, $S_y$\nfixed depthwise" right_of=Z gap=5 w=4 h=15 depth=1.8 color=stage4_l fontsize=10
+fmap G "2x8x56x56" right_of=c1b gap=5 colors=stage4 label="g$_x$, g$_y$"
+conv c1c "Mask-normalised\nstructure tensors\n$\sigma$ in {1, 3},  m = 16" right_of=G gap=5 w=5 h=19 depth=1.8 color=stage4_l fontsize=10
+fmap J "16x56x56" right_of=c1c gap=5 colors=stage4 label="J$^{(k,\sigma)}$  2x2 SPD"
+conv c1d "Coverage-weighted\ncell mean (Lemma 4)\ncells 2 and 8" right_of=J gap=5 w=5 h=19 depth=1.8 color=stage4_l fontsize=10
+chain c1a -> Z -> c1b -> G -> c1c -> J -> c1d
+
+fmap Jf "16x28x28" right_of=c1d gap=6 y=114 colors=stage4 label="$\bar J$ fine"
+fmap Jc "16x7x7"   x=Jf y=146 colors=stage4 label="$\bar J$ coarse"
+conv c1e "Tangent map\n(Lemma 1)\nclosed form, float32" right_of=Jf gap=6 y=128 w=5 h=19 depth=1.8 color=stage4_l fontsize=10
+fmap tauK "784x48" right_of=c1e gap=6 y=114 h=12 colors=stage4 label="$\tau_k$ fine"
+fmap tauQ "49x48"  x=tauK y=146 h=9 colors=stage4 label="$\tau_q$ coarse"
+arrow c1d -> Jf.left
+arrow c1d -> Jc.left
+arrow Jf -> c1e.left@0.3
+arrow Jc -> c1e.left@0.7
+arrow c1e.right@0.3 -> tauK
+arrow c1e.right@0.7 -> tauQ
+bracket brC1 c1a c1e y=169 inset=0.6 label="C1 - learnable structure-tensor field in Log-Euclidean tangent coordinates   (~784 learned parameters)"
+
+text eqC1 "$J^{(k,\sigma)}$ = $G_\sigma$*(M$_4$ g$_k$ g$_k^T$) / ($G_\sigma$*M$_4$ + $\epsilon_0$)      $\tau$ = (s, $\xi$, valid) per token, 3m = 48 numbers      $||\xi||$ = artanh x = $\frac{1}{2}$log($\lambda'_+/\lambda'_-$),   $\xi/||\xi||$ = (cos 2$\theta$, sin 2$\theta$)" at=140,161 fontsize=10 italic=true
+
+# =====================================================================
+# LANE C — M6 TKCA (proposed) and M7 classifier head
+# =====================================================================
+conv we "Entry $W_e$\n768 -> 256" at=34,222 w=4 h=14 depth=1.8 color=opn fontsize=10
+fmap xq "49x256" right_of=we gap=8 colors=novel label="x$_q$"
+conv qkv "Pre-LN\n$W_q$, $W_k$, $W_v$\nH = 4, d$_h$ = 64" right_of=xq gap=8 w=5 h=17 depth=1.8 color=opn fontsize=10
+fmap Q "4x49x64"  right_of=qkv gap=11 y=208 colors=novel label="Q   N$_q$ = 49" label_pos=above
+fmap K "4x784x64" x=Q y=232 h=16 colors=novel label="K   N$_k$ = 784"
+fmap V "4x784x64" x=Q y=257 h=16 colors=novel label="V   N$_k$ = 784"
+conv geo "$L_s$, $L_r$ : 8 x 16\nProp. 3 augment\nfloat32" right_of=Q gap=11 y=220 w=5 h=17 depth=1.8 color=opn fontsize=10
+fmap qt "4x49x89"  right_of=geo gap=11 y=208 colors=novel label="$\tilde q$" label_pos=above
+fmap kt "4x784x89" x=qt y=232 h=16 colors=novel label="$\tilde k$"
+conv sdpa "SDPA, scale = 1\nboolean key mask\n89 -> pad 92" right_of=qt gap=11 y=222 w=5 h=17 depth=1.8 color=opn fontsize=10
+fmap AO "4x49x64" right_of=sdpa gap=8 colors=novel label="head outputs"
+conv wo "$W_o$ + residual\nFFN 4x, GELU" right_of=AO gap=8 w=4.5 h=16 depth=1.8 color=opn fontsize=10
+fmap T "49x256" right_of=wo gap=8 colors=novel label="T"
+conv gapT "GAP\n49 tokens" right_of=T gap=8 w=3.5 h=13 depth=1.8 color=opn fontsize=10
+vector tbar label="256" right_of=gapT gap=8 h=12 color=novel
+chain we -> xq -> qkv
+arrow qkv.right -> Q.left
+arrow qkv.right -> K.left
+arrow qkv.right -> V.left
+arrow Q -> geo.left@0.3
+arrow K -> geo.left@0.7
+arrow geo.right -> qt.left
+arrow geo.right -> kt.left
+arrow qt -> sdpa.left@0.25
+arrow kt -> sdpa.left@0.6
+arrow V.right -> sdpa.bottom route=hv
+chain sdpa -> AO -> wo -> T -> gapT -> tbar
+panel tkca members=we,xq,qkv,Q,K,V,geo,qt,kt,sdpa,AO,wo,T,gapT,tbar label="TKCA   (L = 2 layers, +1.72M params)" pad=4 pad_top=6.5 color=panel alpha=0.4 edge=panel_edge lw=1.8 dashed=false label_loc=inside fontsize=13 z=0.4 y1=282
+
+conv cat "Concat" at=268,222 w=3 h=12 depth=1.8 color=stage6_l fontsize=10
+vector fused label="1024" right_of=cat gap=8 h=13 color=stage6
+conv fc "Linear 1024 -> C\nC in {8, 23, 26}" right_of=fused gap=8 w=4.5 h=17 depth=1.8 color=stage6_l fontsize=10
+vector z label="z" label_pos=above right_of=fc gap=8 h=11 color=stage6
+block outc "Class posterior\n$\hat y$ = argmax$_c$ z$_c$\nsoftmax(z) for AUC" right_of=z gap=8 w=26 h=13 color=white edge=black lw=1.5 bold=true fontsize=11 rounded=0.3
+chain cat -> fused -> fc -> z -> outc
+
+# ---------------------------------------------------------------------
+# cross-lane wiring
+# ---------------------------------------------------------------------
+arrow X.bottom  -> c0a.top route=vhv via=88
+arrow F4.bottom -> c1a.top route=vhv via=82
+arrow M4.bottom -> c1c.bottom route=vhv via=145
+
+# stride-32 queries and stride-8 keys/values into TKCA, around the left margin
+arrow F32.top -> we.left waypoints="158,22|10,22|10,222" label="49 x 768 tokens" label_seg=0 fontsize=10
+arrow F8.top  -> qkv.top waypoints="124,27|14,27|14,182|65.5,182" label="784 x 192 tokens" label_seg=0 fontsize=10
+
+# texture geometry into TKCA
+arrow tauK.right -> geo.top@0.3 waypoints="246,114|246,190|98.5,190"
+arrow tauQ.right -> geo.top@0.7 waypoints="242,146|242,186|101.3,186"
+
+# L = 2 layers
+arrow wo.bottom -> qkv.bottom route=vhv via=274 dashed=true label="x L   (L = 2) - keys/values re-read each layer" label_side=below fontsize=10
+
+# pooled TKCA tokens and the backbone GAP path into the classifier
+arrow tbar -> cat.left label="$\bar t$   256" fontsize=10
+arrow g32.bottom -> cat.top waypoints="302,206|268,206"
+
+
+text eqG1 "TKCA - Tensor-Kernel Cross-Scale Attention        $A^h_{ij}$ = q$_i$ . k$_j$ / $\sqrt{d_h}$ + $G^h_{ij}$" at=110,292 fontsize=10 italic=true
+text eqG2 "$G^h_{ij}$ = - $\gamma_{s,h}$ ||$L_{s,h}$($\bar s_i$ - $s_j$)||$^2$ - $\gamma_{r,h}$ ||($L_{r,h}$ $\otimes$ I$_2$)($\bar\xi_i$ - $\xi_j$)||$^2$,     $\gamma_s$, $\gamma_r$ initialised 0, weight decay 0,  sign learnt per head" at=110,302 fontsize=10 italic=true
+
+# =====================================================================
+# LOSS
+# =====================================================================
+block Lce "Training objective   $\mathcal{L}$ = $\mathcal{L}_{LA-CE}$ = CE(z + $\tau$ log $\pi$, y),  $\tau$ = 1,  training-fold prior      (no auxiliary terms, no $\lambda$)" at=230,320 w=160 h=8 color=white edge=loss dashed=true lw=1.5 bold=true fontsize=11 rounded=0.3
+
+arrow z.bottom -> Lce.top color=loss dashed=true
+
+legend key items="stage1:Input image|stage2:Field-of-view / overlay mask (C0)|stage3:Swin-T backbone features|stage4:Texture geometry (C1)|novel:Proposed module|stage6:Classification head|box:loss:Loss term|dash:loss:Loss path" fontsize=11

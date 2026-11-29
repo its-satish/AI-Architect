@@ -1,0 +1,51 @@
+## DIAGRAM
+title: Mamba Speech Enhancer
+kind: neural-network
+direction: LR
+
+## INPUTS
+- wav: Noisy waveform
+
+## MODULE fe: Front-end
+purpose: Time-frequency representation
+components:
+  - stft: STFT n=512 hop=128
+  - mag: Magnitude Spectrogram [dims=257x400]
+flow:
+  in -> stft -> mag -> out
+
+## MODULE core: Mamba Core
+purpose: Long-range sequence modelling with a selective state space
+repeat: 4
+components:
+  - ln: RMSNorm
+  - inp: In-Projection 64->256
+  - dwc: Causal Conv1d k4
+  - act: SiLU
+  - ssm: Selective SSM scan
+  - gt: SiLU Gate
+  - outp: Out-Projection 256->64
+flow:
+  in -> ln -> inp -> dwc -> act -> ssm -> op:mul#g
+  inp -> gt -> op:mul#g
+  op:mul#g -> outp -> op:add#r
+  in --> op:add#r
+  op:add#r -> out
+
+## MODULE mask: Mask Estimator
+purpose: Predicts a spectral mask and resynthesises audio
+components:
+  - fc: Dense 64->257
+  - sg: Sigmoid
+  - istft: iSTFT
+flow:
+  in -> fc -> sg -> istft -> out
+
+## CONNECTIONS
+- wav -> fe.in
+- fe.out -> core.in
+- core.out -> mask.in
+- mask.out -> clean
+
+## OUTPUTS
+- clean: Enhanced waveform

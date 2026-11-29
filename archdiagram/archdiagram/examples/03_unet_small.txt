@@ -1,0 +1,52 @@
+## DIAGRAM
+title: Compact U-Net for Lesion Segmentation
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- img: CT slice [shape=image] [dims=256x256x1]
+
+## MODULE enc: Encoder
+purpose: Downsamples and extracts multi-scale features
+components:
+  - e1: Conv Block 1->32 [shape=conv] [dims=256x256x32]
+  - p1: MaxPool 2x2 [dims=128x128x32]
+  - e2: Conv Block 32->64 [shape=conv] [dims=128x128x64]
+  - p2: MaxPool 2x2 [dims=64x64x64]
+flow:
+  in -> e1 -> p1 -> e2 -> p2 -> out
+
+## MODULE mid: Bottleneck
+purpose: Deepest features with widest receptive field
+components:
+  - b1: Conv Block 64->128 [shape=conv] [dims=64x64x128]
+flow:
+  in -> b1 -> out
+
+## MODULE dec: Decoder
+purpose: Upsamples and fuses skip features
+components:
+  - u2: UpConv 128->64 [dims=128x128x64]
+  - d2: Conv Block 128->64 [shape=conv] [dims=128x128x64]
+  - u1: UpConv 64->32 [dims=256x256x32]
+  - d1: Conv Block 64->32 [shape=conv] [dims=256x256x32]
+  - head: Conv 1x1 32->1 [shape=conv] [dims=256x256x1]
+  - sig: Sigmoid
+flow:
+  in -> u2 -> op:concat#c2 -> d2 -> u1 -> op:concat#c1 -> d1 -> head -> sig -> out
+
+## CONNECTIONS
+- img -> enc.in
+- enc.out -> mid.in
+- mid.out -> dec.in
+- enc.e2 -> dec.op:concat#c2 [style=skip] [label="skip"]
+- enc.e1 -> dec.op:concat#c1 [style=skip]
+- dec.out -> mask
+
+## OUTPUTS
+- mask: Lesion mask [shape=image] [dims=256x256x1]
+
+## EMPHASIS
+highlight: mid
+legend: yes

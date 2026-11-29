@@ -1,0 +1,110 @@
+# Converted from OCG.txt by archdiag.importer — level: medium
+# Suggested settings: mode module, size ieee-2col
+
+## DIAGRAM
+title: OCG-Net v3
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- inp: Endoscopic
+
+## MODULE input_image: Input image
+keep_in_summary: prep
+components:
+  - prep: Preprocess [dims=3x224x224]
+flow:
+  in -> prep -> out
+
+## MODULE swin_t_fine: Swin-T, fine-tuned
+keep_in_summary: gapB, g32, patchembed, stage, stages
+components:
+  - gapB: GAP
+  - g32: 768 [shape=vector]
+  - patchembed: PatchEmbed 4x4 [dims=96x56x56]
+  - stage: Stage 2 [dims=192x28x28]
+  - stages: Stages 3-4 [dims=768x7x7]
+flow:
+  in -> patchembed -> stage -> stages -> gapB -> g32 -> out
+
+## MODULE c0_field_of_view: C0 - field-of-view / burned-in-overlay mask
+purpose: no learned parameters
+keep_in_summary: c0a, c0b, c0c, c0d, c0f
+components:
+  - c0a: Un-normalise
+  - c0b: max$_c$ >= 16
+  - c0c: Closing k = 5
+  - c0d: Overlay removal [dims=1x224x224]
+  - c0e: Area pool 56x56
+  - c0f: Erode 1 px [dims=1x56x56]
+flow:
+  in -> c0a -> c0b -> c0c -> c0d -> c0e -> c0f -> out
+
+## MODULE c1_learnable: C1 - learnable structure-tensor field in Log-Euclidean tangent coordinates
+purpose: ~784 learned parameters
+keep_in_summary: c1a, c1b, c1c, c1d, c1e
+components:
+  - c1a: Conv1x1 96->8 [dims=8x56x56]
+  - c1b: Scharr $S_x$, $S_y$ [dims=2x8x56x56]
+  - c1c: Mask-normalised [dims=16x56x56]
+  - c1d: Coverage-weighted [dims=16x28x28]
+  - c1e: Tangent map [dims=784x48]
+flow:
+  in -> c1a -> c1b -> c1c -> c1d -> c1e -> out
+
+## MODULE tkca: TKCA (L = 2 layers, +1.72M params)
+keep_in_summary: we, qkv, geo, sdpa, tbar
+components:
+  - we: Entry $W_e$ [dims=49x256]
+  - qkv: Pre-LN [dims=4x49x64]
+  - geo: $L_s$, $L_r$ : 8 x 16 [dims=4x49x89]
+  - sdpa: SDPA, scale = 1 [dims=4x49x64]
+  - wo: $W_o$ + residual [dims=49x256]
+  - gapT: GAP
+  - tbar: 256 [shape=vector]
+flow:
+  in -> we -> qkv
+  qkv -> geo -> sdpa
+  qkv -> sdpa
+  sdpa -> wo
+  wo -> gapT -> tbar -> out
+  wo ..> qkv
+
+## MODULE classification: Classification head
+keep_in_summary: cat, fused, fc, z
+components:
+  - cat: Concat
+  - fused: 1024 [shape=vector]
+  - fc: Linear 1024 -> C
+  - z: z [shape=vector]
+flow:
+  in -> cat -> fused -> fc -> z -> out
+
+## MODULE loss: Loss
+keep_in_summary: Lce
+components:
+  - Lce: Training objective $\mathcal{L}$ = $\mathcal{L}_{LA-CE}$ = CE(z + $\tau$ log $\pi$, y), $\tau$ = 1, training-fold prior (no auxiliary terms, no $\lambda$)
+flow:
+  in -> Lce -> out
+
+## CONNECTIONS
+- inp -> input_image.in
+- input_image.out -> swin_t_fine.in
+- classification.out -> outc
+- input_image.out -> c0_field_of_view.in
+- swin_t_fine.patchembed -> c1_learnable.in
+- c0_field_of_view.out -> c1_learnable.c1c
+- swin_t_fine.stages -> tkca.in [label="49 x 768 tokens"]
+- swin_t_fine.stage -> tkca.qkv [label="784 x 192 tokens"]
+- c1_learnable.out -> tkca.geo
+- tkca.out -> classification.in [label="$\bar t$ 256"]
+- swin_t_fine.out -> classification.in
+- classification.out ..> loss.in
+
+## OUTPUTS
+- outc: Class posterior
+
+## EMPHASIS
+highlight: tkca
+legend: yes

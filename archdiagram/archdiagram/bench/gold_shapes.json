@@ -1,0 +1,323 @@
+{
+ "_about": "Acceptable shapes per component, labelled by hand. Explicit [shape=] attributes are stripped before benchmarking, so every component is a real choice.",
+ "01_hybrid_vit": {
+  "cnn.c1": [
+   "conv"
+  ],
+  "cnn.b1": [
+   "norm"
+  ],
+  "cnn.r1": [
+   "activation"
+  ],
+  "cnn.c2": [
+   "conv"
+  ],
+  "cnn.p1": [
+   "pool"
+  ],
+  "tok.flat": [
+   "flatten",
+   "dense",
+   "embedding"
+  ],
+  "tok.pos": [
+   "positional-encoding"
+  ],
+  "enc.ln1": [
+   "norm"
+  ],
+  "enc.mha": [
+   "multi-head-attention"
+  ],
+  "enc.ln2": [
+   "norm"
+  ],
+  "enc.ffn": [
+   "dense",
+   "dense-neurons"
+  ],
+  "head.gap": [
+   "pool"
+  ],
+  "head.fc": [
+   "dense"
+  ],
+  "head.sm": [
+   "softmax"
+  ]
+ },
+ "02_resnet_block": {
+  "block.conv1": [
+   "conv"
+  ],
+  "block.bn1": [
+   "norm"
+  ],
+  "block.relu1": [
+   "activation"
+  ],
+  "block.conv2": [
+   "conv"
+  ],
+  "block.bn2": [
+   "norm"
+  ],
+  "block.relu2": [
+   "activation"
+  ]
+ },
+ "03_unet_small": {
+  "enc.e1": [
+   "conv"
+  ],
+  "enc.p1": [
+   "pool"
+  ],
+  "enc.e2": [
+   "conv"
+  ],
+  "enc.p2": [
+   "pool"
+  ],
+  "mid.b1": [
+   "conv",
+   "bottleneck"
+  ],
+  "dec.u2": [
+   "deconv",
+   "upsample"
+  ],
+  "dec.d2": [
+   "conv"
+  ],
+  "dec.u1": [
+   "deconv",
+   "upsample"
+  ],
+  "dec.d1": [
+   "conv"
+  ],
+  "dec.head": [
+   "conv"
+  ],
+  "dec.sig": [
+   "activation"
+  ]
+ },
+ "04_lstm_seq2seq": {
+  "encoder.emb": [
+   "embedding",
+   "dense"
+  ],
+  "encoder.lstm1": [
+   "lstm"
+  ],
+  "attn.score": [
+   "dense",
+   "attention"
+  ],
+  "attn.ctx": [
+   "latent",
+   "vector"
+  ],
+  "decoder.dlstm": [
+   "lstm"
+  ],
+  "decoder.proj": [
+   "dense"
+  ]
+ },
+ "05_rag_pipeline": {
+  "index.chunk": [
+   "document",
+   "text-input",
+   "rounded-rect",
+   "chevron",
+   "hexagon",
+   "rect",
+   "block"
+  ],
+  "index.embd": [
+   "embedding",
+   "encoder"
+  ],
+  "index.vdb": [
+   "cylinder",
+   "database",
+   "cylinder-3d"
+  ],
+  "answer.qe": [
+   "embedding",
+   "encoder"
+  ],
+  "answer.ret": [
+   "hexagon",
+   "rounded-rect",
+   "chevron",
+   "server",
+   "rect",
+   "block"
+  ],
+  "answer.llm": [
+   "rounded-rect",
+   "server",
+   "transformer-block",
+   "rect",
+   "block",
+   "decoder",
+   "llm"
+  ]
+ },
+ "b1_vae": {
+  "enc.c1": [
+   "conv"
+  ],
+  "enc.a1": [
+   "activation"
+  ],
+  "enc.c2": [
+   "conv"
+  ],
+  "enc.fl": [
+   "flatten"
+  ],
+  "enc.mu": [
+   "dense"
+  ],
+  "enc.lv": [
+   "dense"
+  ],
+  "enc.z": [
+   "gaussian",
+   "latent"
+  ],
+  "dec.fc": [
+   "dense"
+  ],
+  "dec.un": [
+   "flatten",
+   "tensor",
+   "feature-stack"
+  ],
+  "dec.t1": [
+   "deconv",
+   "upsample"
+  ],
+  "dec.t2": [
+   "deconv",
+   "upsample"
+  ],
+  "dec.sg": [
+   "activation"
+  ]
+ },
+ "b2_swin_gnn": {
+  "stem.pp": [
+   "patch-grid"
+  ],
+  "stem.le": [
+   "embedding",
+   "dense"
+  ],
+  "swin.n1": [
+   "norm"
+  ],
+  "swin.wmsa": [
+   "multi-head-attention",
+   "attention"
+  ],
+  "swin.n2": [
+   "norm"
+  ],
+  "swin.mlp": [
+   "dense",
+   "dense-neurons"
+  ],
+  "swin.pm": [
+   "pool",
+   "patch-grid",
+   "flatten"
+  ],
+  "se.sq": [
+   "pool"
+  ],
+  "se.ex": [
+   "dense",
+   "bottleneck"
+  ],
+  "se.gate": [
+   "activation"
+  ],
+  "gnn.gc1": [
+   "dense",
+   "block",
+   "rounded-rect",
+   "hexagon"
+  ],
+  "gnn.gc2": [
+   "attention",
+   "multi-head-attention",
+   "dense",
+   "block"
+  ],
+  "gnn.gp": [
+   "pool"
+  ],
+  "gnn.cls": [
+   "dense"
+  ]
+ },
+ "b3_mamba_speech": {
+  "fe.stft": [
+   "block",
+   "rect",
+   "rounded-rect",
+   "hexagon",
+   "tensor",
+   "feature-stack",
+   "spectrogram"
+  ],
+  "fe.mag": [
+   "feature-stack",
+   "tensor",
+   "image",
+   "spectrogram"
+  ],
+  "core.ln": [
+   "norm"
+  ],
+  "core.inp": [
+   "dense"
+  ],
+  "core.dwc": [
+   "conv"
+  ],
+  "core.act": [
+   "activation"
+  ],
+  "core.ssm": [
+   "rnn",
+   "block",
+   "dense"
+  ],
+  "core.gt": [
+   "activation"
+  ],
+  "core.outp": [
+   "dense"
+  ],
+  "mask.fc": [
+   "dense"
+  ],
+  "mask.sg": [
+   "activation"
+  ],
+  "mask.istft": [
+   "block",
+   "rect",
+   "rounded-rect",
+   "hexagon"
+  ]
+ }
+}

@@ -1,0 +1,195 @@
+# Converted from PISF.txt by archdiag.importer — level: default
+# Suggested settings: mode module, size ieee-1col
+
+## DIAGRAM
+title: PISF-Net for Brain Tumour Segmentation
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- Xraw: Scan (4 modalities) [dims=4x182x218x182]
+
+## MODULE preprocessing: Preprocessing & data statistics
+components:
+  - prep: nibabel · RAS reorient [note="brain-mask crop \\ per-modality z-score \\ 128³ patch · FG 0.33 \\ flip · rot ±15° · scale · γ"]
+  - prior: log $\pi^T$ fold 0, fixed buffer, not trained [note="NETC 0.0230 · SNFH 0.6920 · ET 0.1156 · RC 0.1694"]
+flow:
+  in -> prep --> prior -> out
+
+## MODULE ukan_ep_conv: UKAN-EP conv encoder (from scratch)
+purpose: D_ConvLayer3D = (3³ conv, BN, ReLU) × 2
+components:
+  - X: X (B = 2) [shape=tensor] [dims=4x128x128x128]
+  - t1: t$_1$ = F$_{1/2}$ [shape=tensor] [dims=16x64x64x64]
+  - t2: t$_2$ = F$_{1/4}$ [shape=tensor] [dims=32x32x32x32]
+  - t3: t$_3$ = F$_{1/8}$ [shape=tensor] [dims=128x16x16x16]
+  - encoder1: encoder1 4→16 [note="MaxPool 2³, ReLU"]
+  - encoder2: encoder2 16→32 [note="MaxPool 2³, ReLU"]
+  - encoder3: encoder3 32→128 [note="MaxPool 2³, ReLU"]
+flow:
+  in -> X -> encoder1 -> t1 -> encoder2 -> t2 -> encoder3 -> t3 -> out
+
+## MODULE tok_kan_stages: Tok-KAN stages, bottleneck, KAN decoder
+purpose: UKAN-EP, unmodified; KANLinear (B-spline grid 5, order 3) → DWConv 3³, BN, ReLU, × 3
+components:
+  - t4: t$_4$ [shape=tensor] [dims=160x8x8x8]
+  - bn: bottleneck [shape=tensor] [dims=256x4x4x4]
+  - dk1: decoder1 out [shape=tensor] [dims=160x8x8x8]
+  - x8: x$_8$ [shape=tensor] [dims=128x16x16x16]
+  - D14: D$_{1/4}$ [shape=tensor] [dims=32x32x32x32]
+  - patch_embed3: patch_embed3 3³ s2 [note="128→160, LN \\ Tok-KAN, LN"]
+  - patch_embed4: patch_embed4 s2 [note="160→256, LN \\ Tok-KAN, LN"]
+  - decoder1: decoder1 256→160 [note="trilinear ×2, ReLU \\ Tok-KAN, LN"]
+  - decoder2: decoder2 160→128 [note="trilinear ×2 \\ Tok-KAN, LN"]
+  - decoder3: decoder3 128→32 [note="trilinear ×2, ReLU"]
+flow:
+  in -> patch_embed3 -> t4
+  t4 -> patch_embed4 -> bn -> decoder1 -> dk1
+  dk1 -> decoder2 -> x8 -> decoder3 -> D14 -> out
+  t4 --> dk1
+
+## MODULE stage_heads: Stage heads — head8
+components:
+  - h8: head8 [note="1×1×1 conv 128→5 \\ 645 params"]
+  - a8: a$^{(1/8)}$ [shape=tensor] [dims=5x16x16x16]
+  - up8: trilinear ×2
+  - a14: a → PISF 1/4 [shape=tensor] [dims=5x32x32x32]
+flow:
+  in -> h8 -> a8 -> up8 -> a14 -> out
+
+## MODULE pisf4: PISF 1/4 (16,950 params)
+components:
+  - q1: (i) 1×1×1 proj → 32 [note="BN, ReLU \\ pool ↓ · trilinear ↑"]
+  - Fh: $\hat{F}_l$ (l = ½, ¼, ⅛) [shape=tensor] [dims=32x32x32x32]
+  - q2: (ii) P = softmax$_k$(a) [note="M$_k$ = Σ$_v$ P$_k$ \\ z$_{k,l}$ = Σ$_v$P$_k$$\hat{F}_l$ / M$_k$"]
+  - z: z$_{k,l}$ · z$_{k,dec}$ [shape=tensor] [dims=5x32]
+  - q3: (iii) equal-weight contrast [note="d$_{k,l}$ = z$_{k,l}$ − mean$_{j≠k}$ z$_{j,l}$"]
+  - d: d$_{k,l}$ [shape=tensor] [dims=5x32]
+  - q4: (iv) g$_s$ : Linear 136→64 [note="ReLU · Linear 64→35 \\ zero init"]
+  - ab: α (6×3) ∥ β (6×32) [shape=tensor] [dims=6x35]
+  - q5: (v) h$_s$ : Linear 33→1 [note="ρ$_k$ = σ(ℓ$^{pres}_k$) · ρ$_{bg}$ = 1 \\ α̃ = ρα + (1−ρ)α$_g$"]
+  - abt: α̃ (5×3) ∥ β̃ (5×32) [shape=tensor] [dims=5x35]
+  - lpres: ℓ$^{pres}_{1/4}$ (4) [shape=vector]
+  - q6: (vi) q = 1 − P$_{bg}$ [note="R$^T$ = softmax$_T$(a − τ$_s$ log π$^T$) \\ R$_k$ = q R$^T_k$ · R$_{bg}$ = 1 − q"]
+  - R: R · τ$_s$ = σ(θ$_s$) [shape=tensor] [dims=5x32x32x32]
+  - q7: (vii) W$_l$ = Σ$_k$R$_k$ α̃$_{k,l}$ β̃$_k$ [note="S = Σ$_l$ W$_l$ $\odot$ $\hat{F}_l$"]
+  - S14: S$_{1/4}$ [shape=tensor] [dims=32x32x32x32]
+flow:
+  in -> q1 -> Fh -> q2 -> z -> q3 -> d -> q4 -> ab -> q5
+  q5 -> abt -> q6 -> R -> q7 -> S14 -> out
+  q5 -> lpres -> out
+
+## MODULE tok_kan_stages2: Tok-KAN stages & KAN decoder — decoder4
+components:
+  - cat4: Concat [note="[D$_{1/4}$; t$_2$; S$_{1/4}$]"]
+  - c96: Feature map [shape=tensor] [dims=96x32x32x32]
+  - dec4: decoder4 96→48 [note="trilinear ×2, ReLU"]
+  - D12: D$_{1/2}$ [shape=tensor] [dims=48x64x64x64]
+flow:
+  in -> cat4 -> c96 -> dec4 -> D12 -> out
+
+## MODULE stage_heads2: Stage heads — head4
+components:
+  - h4: head4 [note="1×1×1 conv 96→5 \\ 485 params"]
+  - a4: a$^{(1/4)}$ [shape=tensor] [dims=5x32x32x32]
+  - up4: trilinear ×2
+  - a12: a → PISF 1/2 [shape=tensor] [dims=5x64x64x64]
+flow:
+  in -> h4 -> a4 -> up4 -> a12 -> out
+
+## MODULE pisf2: PISF 1/2 (10,966 params)
+components:
+  - r1: (i) 1×1×1 proj → 16 [note="BN, ReLU \\ pool ↓ · trilinear ↑"]
+  - Fh2: $\hat{F}_l$ (l = ½, ¼, ⅛) [shape=tensor] [dims=16x64x64x64]
+  - r2: (ii) P = softmax$_k$(a) [note="M$_k$ = Σ$_v$ P$_k$ \\ z$_{k,l}$ = Σ$_v$P$_k$$\hat{F}_l$ / M$_k$"]
+  - z2: z$_{k,l}$ · z$_{k,dec}$ (5×48) [shape=tensor] [dims=5x16]
+  - r3: (iii) equal-weight contrast [note="d$_{k,l}$ = z$_{k,l}$ − mean$_{j≠k}$ z$_{j,l}$"]
+  - d2: d$_{k,l}$ [shape=tensor] [dims=5x16]
+  - r4: (iv) g$_s$ : Linear 104→64 [note="ReLU · Linear 64→19 \\ zero init"]
+  - ab2: α (6×3) ∥ β (6×16) [shape=tensor] [dims=6x19]
+  - r5: (v) h$_s$ : Linear 49→1 [note="ρ$_k$ = σ(ℓ$^{pres}_k$) · ρ$_{bg}$ = 1 \\ α̃ = ρα + (1−ρ)α$_g$"]
+  - abt2: α̃ (5×3) ∥ β̃ (5×16) [shape=tensor] [dims=5x19]
+  - lpres2: ℓ$^{pres}_{1/2}$ (4) [shape=vector]
+  - r6: (vi) q = 1 − P$_{bg}$ [note="R$^T$ = softmax$_T$(a − τ$_s$ log π$^T$) \\ R$_k$ = q R$^T_k$ · R$_{bg}$ = 1 − q"]
+  - R2: R · τ$_s$ = σ(θ$_s$) [shape=tensor] [dims=5x64x64x64]
+  - r7: (vii) W$_l$ = Σ$_k$R$_k$ α̃$_{k,l}$ β̃$_k$ [note="S = Σ$_l$ W$_l$ $\odot$ $\hat{F}_l$"]
+  - S12: S$_{1/2}$ [shape=tensor] [dims=16x64x64x64]
+flow:
+  in -> r1 -> Fh2 -> r2 -> z2 -> r3 -> d2 -> r4 -> ab2 -> r5
+  r5 -> abt2 -> r6 -> R2 -> r7 -> S12 -> out
+  r5 -> lpres2 -> out
+
+## MODULE tok_kan_stages3: Tok-KAN stages & KAN decoder — decoder5
+components:
+  - cat2: Concat [note="[D$_{1/2}$; t$_1$; S$_{1/2}$]"]
+  - c80: Feature map [shape=tensor] [dims=80x64x64x64]
+  - dec5: decoder5 80→16 [note="trilinear ×2, ReLU"]
+  - d5: Feature map [shape=tensor] [dims=16x128x128x128]
+  - fin: final [note="1×1×1 conv 16→5"]
+flow:
+  in -> cat2 -> c80 -> dec5 -> d5 -> fin -> out
+
+## MODULE segmentation: Segmentation output
+components:
+  - lg: $\ell$ [shape=tensor] [dims=5x128x128x128]
+  - sm: softmax$_k$ [note="argmax$_k$"]
+flow:
+  in -> lg -> sm -> out
+
+## MODULE losses: Losses
+components:
+  - Lpres: $\mathcal{L}_{pres}$ = BCE(σ(ℓ$^{pres}_s$), 1[n$_k$ ≥ r$_s^3$])
+  - Lseg: $\mathcal{L}_{seg}$ = Dice(p, y) + CE(p, y)
+  - Lds: $\mathcal{L}_{DS}$ = ½ Σ$_h$ $\mathcal{L}_{seg}$(Up$_{128³}$(a$^{(h)}$), y)
+  - Ltot: Total loss $\mathcal{L}$
+flow:
+  in -> Lpres
+  in -> Lseg
+  in -> Lds
+  Lpres ..> op:sum#sigma [label="×0.1"]
+  Lseg ..> op:sum#sigma [label="×1"]
+  Lds ..> op:sum#sigma [label="×0.3"]
+  op:sum#sigma ..> Ltot -> out
+
+## CONNECTIONS
+- Xraw -> preprocessing.in
+- preprocessing.prep -> ukan_ep_conv.in
+- ukan_ep_conv.out -> tok_kan_stages.in
+- ukan_ep_conv.out --> tok_kan_stages.x8
+- tok_kan_stages.x8 -> stage_heads.in
+- ukan_ep_conv.t1 -> pisf4.in
+- ukan_ep_conv.t2 -> pisf4.in
+- ukan_ep_conv.out -> pisf4.in
+- tok_kan_stages.out -> pisf4.q2
+- stage_heads.out -> pisf4.q2
+- stage_heads.out -> pisf4.q6
+- preprocessing.out -> pisf4.q6
+- pisf4.S14 -> tok_kan_stages2.in
+- tok_kan_stages.out -> tok_kan_stages2.in
+- ukan_ep_conv.t2 --> tok_kan_stages2.in
+- tok_kan_stages2.c96 -> stage_heads2.in
+- ukan_ep_conv.t1 -> pisf2.in
+- ukan_ep_conv.t2 -> pisf2.in
+- ukan_ep_conv.out -> pisf2.in
+- stage_heads2.out -> pisf2.r2
+- tok_kan_stages2.out -> pisf2.r2
+- stage_heads2.out -> pisf2.r6
+- preprocessing.out -> pisf2.r6
+- tok_kan_stages3.out -> segmentation.in
+- segmentation.out -> out
+- pisf2.S12 -> tok_kan_stages3.in
+- tok_kan_stages2.out -> tok_kan_stages3.in
+- ukan_ep_conv.t1 --> tok_kan_stages3.in
+- pisf2.lpres2 ..> losses.Lpres
+- pisf4.lpres ..> losses.Lpres
+- segmentation.out ..> losses.Lseg
+- stage_heads.a8 ..> losses.Lds
+- stage_heads2.a4 ..> losses.Lds
+
+## OUTPUTS
+- out: Label map $\hat{y}$ [shape=image] [note="bg · NETC · SNFH · ET · RC"]
+
+## EMPHASIS
+highlight: pisf4, pisf2
+legend: yes

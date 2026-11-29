@@ -1,0 +1,100 @@
+## DIAGRAM
+title: Open-Vocabulary Detector with Swin Backbone and Text Fusion
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- img: Input Image [shape=image] [dims=800x800x3]
+- txt: Class Prompts [shape=text-input]
+
+## MODULE swin: Swin Backbone
+purpose: Hierarchical windowed attention features at four scales
+keep_in_summary: pe, s1, s3
+components:
+  - pe: Patch Embedding 4x4 [dims=200x200x96]
+  - s1: Swin Stage 1 (2 blocks) [shape=transformer-block] [dims=200x200x96]
+  - m1: Patch Merging [dims=100x100x192]
+  - s2: Swin Stage 2 (2 blocks) [shape=transformer-block] [dims=100x100x192]
+  - m2: Patch Merging [dims=50x50x384]
+  - s3: Swin Stage 3 (6 blocks) [shape=transformer-block] [dims=50x50x384]
+flow:
+  in -> pe -> s1 -> m1 -> s2 -> m2 -> s3 -> out
+
+## MODULE fpn: Feature Pyramid
+purpose: Fuses multi-scale features top-down
+keep_in_summary: l3, up2, o2
+components:
+  - l3: Conv2D 384->256 k1 [dims=50x50x256]
+  - up2: Upsample x2 [dims=100x100x256]
+  - l2: Conv2D 192->256 k1 [dims=100x100x256]
+  - o2: Conv2D 256->256 k3 [dims=100x100x256]
+flow:
+  in -> l3 -> up2 -> op:add#f2
+  in -> l2 -> op:add#f2
+  op:add#f2 -> o2 -> out
+
+## MODULE text: Text Encoder
+purpose: Embeds class names into the visual feature space
+components:
+  - tok: Tokenizer [shape=token-row]
+  - bert: BERT Encoder (12 layers) [shape=transformer-block]
+  - proj: Linear 768->256
+flow:
+  in -> tok -> bert -> proj -> out
+
+## MODULE fuse: Cross-Modal Fusion
+purpose: Image tokens attend to text embeddings
+repeat: 6
+components:
+  - ln: LayerNorm
+  - xattn: Cross-Attention h=8 [shape=multi-head-attention]
+  - ffn: FFN 256->2048->256
+flow:
+  in -> ln -> xattn -> op:add#a
+  in --> op:add#a
+  op:add#a -> ffn -> op:add#b
+  op:add#a --> op:add#b
+  op:add#b -> out
+
+## MODULE dec: Transformer Decoder
+purpose: 900 object queries gather evidence from fused features
+repeat: 6
+keep_in_summary: q, sa, ca
+components:
+  - q: Object Queries 900x256 [shape=token-row]
+  - sa: Self-Attention h=8 [shape=attention]
+  - ca: Deformable Cross-Attention [shape=multi-head-attention]
+  - mlp: FFN 256->2048->256
+flow:
+  in -> ca
+  q -> sa -> ca -> mlp -> out
+
+## MODULE heads: Prediction Heads
+purpose: Boxes and open-vocabulary class scores
+components:
+  - box: Box MLP 256->4
+  - cls: Dot-Product Scores
+  - nms: NMS + Top-k
+flow:
+  in -> box -> nms
+  in -> cls -> nms
+  nms -> out
+
+## CONNECTIONS
+- img -> swin.in
+- swin.out -> fpn.in [label="C2–C4"]
+- fpn.out -> fuse.in [label="P2–P4"]
+- txt -> text.in
+- text.out -> fuse.in [label="256-d text"]
+- fuse.out -> dec.in
+- dec.out -> heads.in
+- text.out ..> heads.in [label="class emb."]
+- heads.out -> det
+
+## OUTPUTS
+- det: Boxes + Labels [shape=vector]
+
+## EMPHASIS
+highlight: fuse
+legend: yes

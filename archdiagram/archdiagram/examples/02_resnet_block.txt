@@ -1,0 +1,32 @@
+## DIAGRAM
+title: ResNet-18 Basic Block
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- x: Input feature map [shape=feature-stack] [dims=56x56x64]
+
+## MODULE block: Basic Residual Block
+purpose: Two 3x3 convolutions with an identity shortcut
+repeat: 2
+components:
+  - conv1: Conv2D 64->64 k3 s1 [dims=56x56x64]
+  - bn1: BatchNorm
+  - relu1: ReLU
+  - conv2: Conv2D 64->64 k3 s1 [dims=56x56x64]
+  - bn2: BatchNorm
+  - relu2: ReLU
+flow:
+  in -> conv1 -> bn1 -> relu1 -> conv2 -> bn2 -> op:add#res -> relu2 -> out
+  in --> op:add#res
+
+## CONNECTIONS
+- x -> block.in
+- block.out -> y
+
+## OUTPUTS
+- y: Output feature map [shape=feature-stack] [dims=56x56x64]
+
+## EMPHASIS
+legend: yes

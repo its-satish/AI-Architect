@@ -1,0 +1,37 @@
+## DIAGRAM
+title: Retrieval-Augmented Answering Pipeline
+kind: pipeline
+direction: LR
+style_hint: flat
+
+## INPUTS
+- q: User question [shape=user]
+- docs: Paper corpus [shape=database]
+
+## MODULE index: Indexing
+purpose: Splits and embeds the corpus once
+components:
+  - chunk: Chunker 512 tokens [shape=document]
+  - embd: Embedding Model [shape=embedding]
+  - vdb: Vector Store [shape=cylinder]
+flow:
+  in -> chunk -> embd -> vdb -> out
+
+## MODULE answer: Answering
+purpose: Retrieves context and generates the answer
+components:
+  - qe: Query Encoder [shape=embedding]
+  - ret: Top-k Retriever [shape=hexagon]
+  - llm: Local LLM [shape=rounded-rect]
+flow:
+  in -> qe -> ret -> op:concat#ctx -> llm -> out
+  in --> op:concat#ctx
+
+## CONNECTIONS
+- docs -> index.in
+- q -> answer.in
+- index.out -> answer.ret [style=dotted] [label="k nearest"]
+- answer.out -> a
+
+## OUTPUTS
+- a: Cited answer [shape=document]

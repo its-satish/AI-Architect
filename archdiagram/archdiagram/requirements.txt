@@ -1,0 +1,10 @@
+fastapi>=0.110
+uvicorn[standard]>=0.29
+pydantic>=2.6
+numpy>=1.26
+pillow>=10.2
+resvg-py>=0.5
+pytest>=8.0
+reportlab>=4.0
+python-pptx>=1.0
+fonttools>=4.40

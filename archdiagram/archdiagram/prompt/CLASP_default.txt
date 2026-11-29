@@ -1,0 +1,137 @@
+# Converted from CLASP.txt by archdiag.importer — level: default
+# Suggested settings: mode module, size ieee-1col
+
+## DIAGRAM
+title: CLASP (Class-conditional Lasso-Anchored Subspace Pairing)
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- Xraw: NetFlow v2 record [dims=N×45]
+
+## MODULE preprocessing: Preprocessing
+number: 2
+components:
+  - prep: Drop IPs + Label [note="inf→nan→0, drop const \\ Dedup BEFORE split \\ Stratified 70/15/15 (seed 42) \\ QuantileTransformer (train fit)"]
+  - Xtr: X$_{train}$ [shape=tensor] [dims=1390721x41]
+  - cap: Majority cap [note="150,000 / class \\ train only"]
+  - Xcap: X$^{capped}_{train}$ [shape=tensor] [dims=202555x41]
+  - Xa: X$_a$ [shape=tensor] [dims=219725x41]
+flow:
+  in -> prep -> Xtr -> cap -> Xcap -> op:add#plus -> Xa -> out
+
+## MODULE ccdl: CC-Deep-Lasso
+number: 3
+purpose: fit: training-only · subset U: used at inference
+components:
+  - probe: Probe MLP 41→256→256→10 [note="ReLU · AdamW · 20 ep \\ batch 16,384 · lr 1e-3 · fp32"]
+  - gt: g$_{ij}$ = ∂$\mathcal{L}_i$/∂x$_{ij}$ [shape=tensor] [dims=B×41]
+  - om: Class-balanced [note="group-lasso $\Omega$ \\ $\lambda_{jac}$ = 0.01 · warmup 3 ep"]
+  - sp: Scoring pass [note="$s_c(j)$ · no graph"]
+  - sc: s (per-class scores) [shape=tensor] [dims=10x41]
+  - tn: top-$n_{feat}$ [note="$n_{feat}$ = 21"]
+  - Fc: F$_c$ (per-class subspace) [shape=tensor] [dims=10x21]
+  - un: Union $\cup_c$ F$_c$
+  - U: U [shape=tensor] [dims=37]
+flow:
+  in -> probe -> gt -> om -> sp -> sc -> tn -> Fc -> un -> U -> out
+
+## MODULE synth: Donor-Anchored Subspace Synthesis
+number: 4
+purpose: training-only · per minority class
+components:
+  - Xc: X$_c$ [shape=tensor] [dims=n$_c$×41]
+  - ec: ECDF → Gaussian latent [note="$z = \Phi^{-1}$(rank/(n$_c$+1))"]
+  - Zl: Z [shape=tensor] [dims=n$_c$×41]
+  - lw: Ledoit-Wolf shrinkage [note="→ corr R · PSD repair"]
+  - R: R [shape=tensor] [dims=41x41]
+  - dn: Donor row draw [note="idx ~ $\mathcal{U}\{1,…,n_c\}$ \\ verbatim copy"]
+  - dz: real donor row [shape=tensor] [dims=1x41]
+  - cg: Conditional Gaussian on F$_c$ [note="$A = R_{RR}^{-1} R_{RF}$"]
+  - rn: Latent renormalisation [note="→ unit variance"]
+  - ie: Inverse-ECDF [note="write F$_c$ cols only \\ → 21 regen + 20 real"]
+  - Xsyn: X$^{syn}_c$ [shape=tensor] [dims=n$_c$×41]
+flow:
+  in -> Xc -> ec
+  ec -> Zl -> lw -> R -> dn -> dz
+  dz -> cg -> rn -> ie
+  ie -> Xsyn
+  dz --> Xsyn [label="20 retained cols (real)"]
+  ie ..> ec [label="× per minority class (7 of 10 on NF)"]
+  Xsyn -> out
+
+## MODULE tabm_backbone: TabM backbone
+number: 5
+purpose: 3 blocks × d$_{block}$ 512, BatchEnsemble k = 8
+components:
+  - idx: Index by U [note="41 → 37 cols"]
+  - XU: B×37 [shape=tensor]
+  - t1: BatchEnsemble block 1 [note="d$_{block}$ 512 · k = 8 \\ ReLU · Dropout 0.3614"]
+  - t2: BatchEnsemble block 2 [note="d$_{block}$ 512 · k = 8 \\ ReLU · Dropout 0.3614"]
+  - t3: BatchEnsemble block 3 [note="d$_{block}$ 512 · k = 8 \\ ReLU · Dropout 0.3614"]
+  - thead: Linear 512→10 [note="per submodel"]
+  - Z: logits [shape=tensor] [dims=B×8×10]
+flow:
+  in -> idx -> XU -> t1 -> t2 -> t3 -> thead -> Z -> out
+
+## MODULE prediction_head: Prediction head
+number: 6
+components:
+  - msm: Softmax over classes [note="mean over k = 8"]
+  - P: $\hat{p}$ [shape=tensor] [dims=N×10]
+flow:
+  in -> msm -> P -> out
+
+## MODULE prior_power: Prior-power calibration
+number: 7
+components:
+  - w: w = $\pi^{\tau_{test}}$ [shape=tensor] [dims=10]
+  - cal: Prior-power calibration · fit on val macro-F1 [note="61-pt grid on [−1.5, 1.5] · $\tau_{test}$ = +0.35"]
+flow:
+  in -> cal -> w -> op:hadamard#odot -> out
+
+## MODULE decision: Decision
+number: 8
+components:
+  - am: argmax$_c$
+flow:
+  in -> am -> out
+
+## MODULE losses: Losses
+components:
+  - Lce: CE($f_\theta$(X), y)
+  - Lom: $\Omega = \sum_j (\sum_c n_c^{-1} \sum_{i \in c} g_{ij}^2)^{1/2}$
+  - Lsel: $\mathcal{L}_{sel}$ (stage 1 — selector)
+  - Lmain: $\mathcal{L}_{main}$ = mean$_{b,m}$ CE($z_{b,m}$ + $\tau_{train}$ log $\pi$, $y_b$) · $\tau_{train}$ = 0.6436 (stage 2 — classifier)
+flow:
+  in -> Lce
+  in -> Lom
+  in -> Lmain -> out
+  Lce ..> op:sum#sg [label="×1"]
+  Lom ..> op:sum#sg [label="×0.01 ($\lambda_{jac}$)"]
+  op:sum#sg ..> Lsel -> out
+
+## CONNECTIONS
+- Xraw -> preprocessing.in
+- preprocessing.out -> tabm_backbone.in
+- tabm_backbone.out -> prediction_head.in
+- prior_power.out -> decision.in
+- decision.out -> out
+- prediction_head.out -> prior_power.op:hadamard#odot
+- prediction_head.out -> prior_power.in
+- preprocessing.Xcap -> ccdl.in [label="X$^{capped}_{train}$ + y"]
+- ccdl.out -> tabm_backbone.in [label="U"]
+- preprocessing.Xtr -> synth.in [label="minority rows only (< 10,000)"]
+- ccdl.Fc -> synth.cg [label="F$_c$"]
+- synth.out -> preprocessing.op:add#plus [label="X$^{syn}$ appended (+17,170 rows)"]
+- ccdl.probe ..> losses.Lce
+- ccdl.om ..> losses.Lom
+- tabm_backbone.out ..> losses.Lmain
+
+## OUTPUTS
+- out: Predicted attack class [note="$\hat{y} \in \{0,…,9\}$"]
+
+## EMPHASIS
+highlight: ccdl, synth
+legend: yes

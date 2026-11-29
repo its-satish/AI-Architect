@@ -1,0 +1,131 @@
+# Converted from CLASP.txt by archdiag.importer — level: medium
+# Suggested settings: mode module, size ieee-2col
+
+## DIAGRAM
+title: CLASP (Class-conditional Lasso-Anchored Subspace Pairing)
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- Xraw: NetFlow v2 record [dims=N×45]
+
+## MODULE preprocessing: Preprocessing
+number: 2
+keep_in_summary: prep, cap, Xa
+components:
+  - prep: Drop IPs + Label [dims=1390721x41]
+  - cap: Majority cap [dims=202555x41]
+  - Xa: X$_a$ [shape=tensor] [dims=219725x41]
+flow:
+  in -> prep -> cap -> op:add#plus -> Xa -> out
+
+## MODULE ccdl: CC-Deep-Lasso
+number: 3
+purpose: fit: training-only · subset U: used at inference
+keep_in_summary: probe, om, sp, tn, un
+components:
+  - probe: Probe MLP 41→256→256→10 [dims=B×41]
+  - om: Class-balanced
+  - sp: Scoring pass [dims=10x41]
+  - tn: top-$n_{feat}$ [dims=10x21]
+  - un: Union $\cup_c$ F$_c$ [dims=37]
+flow:
+  in -> probe -> om -> sp -> tn -> un -> out
+
+## MODULE synth: Donor-Anchored Subspace Synthesis
+number: 4
+purpose: training-only · per minority class
+keep_in_summary: Xc, ec, lw, cg, Xsyn
+components:
+  - Xc: X$_c$ [shape=tensor] [dims=n$_c$×41]
+  - ec: ECDF → Gaussian latent [dims=n$_c$×41]
+  - lw: Ledoit-Wolf shrinkage [dims=41x41]
+  - dn: Donor row draw [dims=1x41]
+  - cg: Conditional Gaussian on F$_c$
+  - rn: Latent renormalisation
+  - ie: Inverse-ECDF
+  - Xsyn: X$^{syn}_c$ [shape=tensor] [dims=n$_c$×41]
+flow:
+  in -> Xc -> ec
+  ec -> lw -> dn
+  dn -> cg -> rn -> ie
+  ie -> Xsyn
+  dn --> Xsyn
+  ie ..> ec
+  Xsyn -> out
+
+## MODULE tabm_backbone: TabM backbone
+number: 5
+purpose: 3 blocks × d$_{block}$ 512, BatchEnsemble k = 8
+keep_in_summary: idx, t1, t2, t3, thead
+components:
+  - idx: Index by U
+  - t1: BatchEnsemble block 1
+  - t2: BatchEnsemble block 2
+  - t3: BatchEnsemble block 3
+  - thead: Linear 512→10 [dims=B×8×10]
+flow:
+  in -> idx -> t1 -> t2 -> t3 -> thead -> out
+
+## MODULE prediction_head: Prediction head
+number: 6
+keep_in_summary: msm
+components:
+  - msm: Softmax over classes [dims=N×10]
+flow:
+  in -> msm -> out
+
+## MODULE prior_power: Prior-power calibration
+number: 7
+keep_in_summary: cal
+components:
+  - cal: Prior-power calibration · fit on val macro-F1 [dims=10]
+flow:
+  in -> cal -> op:hadamard#odot -> out
+
+## MODULE decision: Decision
+number: 8
+keep_in_summary: am
+components:
+  - am: argmax$_c$
+flow:
+  in -> am -> out
+
+## MODULE losses: Losses
+keep_in_summary: Lce, Lom, Lsel, Lmain
+components:
+  - Lce: CE($f_\theta$(X), y)
+  - Lom: $\Omega = \sum_j (\sum_c n_c^{-1} \sum_{i \in c} g_{ij}^2)^{1/2}$
+  - Lsel: $\mathcal{L}_{sel}$ (stage 1 — selector)
+  - Lmain: $\mathcal{L}_{main}$ = mean$_{b,m}$ CE($z_{b,m}$ + $\tau_{train}$ log $\pi$, $y_b$) · $\tau_{train}$ = 0.6436 (stage 2 — classifier)
+flow:
+  in -> Lce
+  in -> Lom ..> op:sum#sg
+  in -> Lmain -> out
+  Lce ..> op:sum#sg [label="×1"]
+  op:sum#sg ..> Lsel -> out
+
+## CONNECTIONS
+- Xraw -> preprocessing.in
+- preprocessing.out -> tabm_backbone.in
+- tabm_backbone.out -> prediction_head.in
+- prior_power.out -> decision.in
+- decision.out -> out
+- prediction_head.out -> prior_power.op:hadamard#odot
+- prediction_head.out -> prior_power.in
+- preprocessing.cap -> ccdl.in
+- ccdl.out -> tabm_backbone.in [label="U"]
+- preprocessing.prep -> synth.in
+- ccdl.tn -> synth.cg [label="F$_c$"]
+- synth.out -> preprocessing.op:add#plus
+- ccdl.probe ..> losses.Lce
+- ccdl.om ..> losses.Lom
+- tabm_backbone.out ..> losses.Lmain
+
+## OUTPUTS
+- out: Predicted attack class
+
+## EMPHASIS
+highlight: ccdl, synth
+legend: yes

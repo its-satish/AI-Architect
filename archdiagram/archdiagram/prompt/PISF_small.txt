@@ -1,0 +1,44 @@
+# Converted from PISF.txt by archdiag.importer — level: small
+# Suggested settings: mode module, size ieee-1col
+
+## DIAGRAM
+title: PISF-Net for Brain Tumour Segmentation
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- Xraw: Scan (4 modalities) [dims=4x182x218x182]
+
+## MODULE net: PISF-Net
+purpose: Brain Tumour Segmentation
+keep_in_summary: preprocessing, ukan_ep_conv, tok_kan_stages, stage_heads, pisf4, tok_kan_stages2, stage_heads2, pisf2, tok_kan_stages3, segmentation
+components:
+  - preprocessing: Preprocessing & data statistics
+  - ukan_ep_conv: UKAN-EP conv encoder
+  - tok_kan_stages: Tok-KAN stages, bottleneck, KAN decoder
+  - stage_heads: Stage heads — head8
+  - pisf4: PISF 1/4
+  - tok_kan_stages2: Tok-KAN stages & KAN decoder — decoder4
+  - stage_heads2: Stage heads — head4
+  - pisf2: PISF 1/2
+  - tok_kan_stages3: Tok-KAN stages & KAN decoder — decoder5
+  - segmentation: Segmentation output
+flow:
+  in -> preprocessing -> ukan_ep_conv
+  ukan_ep_conv -> tok_kan_stages -> stage_heads -> pisf4 -> tok_kan_stages2
+  ukan_ep_conv --> tok_kan_stages2
+  tok_kan_stages2 -> stage_heads2 -> pisf2 -> tok_kan_stages3
+  tok_kan_stages3 -> segmentation -> out
+  ukan_ep_conv --> tok_kan_stages3
+
+## CONNECTIONS
+- Xraw -> net.in
+- net.out -> out
+
+## OUTPUTS
+- out: Label map $\hat{y}$ [shape=image]
+
+## EMPHASIS
+highlight: pisf4, pisf2
+legend: yes

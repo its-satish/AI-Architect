@@ -1,0 +1,147 @@
+# Converted from OCG.txt by archdiag.importer — level: default
+# Suggested settings: mode module, size ieee-1col
+
+## DIAGRAM
+title: OCG-Net v3
+kind: neural-network
+direction: LR
+style_hint: auto
+
+## INPUTS
+- inp: Endoscopic [note="RGB frame"]
+
+## MODULE input_image: Input image
+note: train: RandomResizedCrop 224 (scale 0.7-1.0) + HorizontalFlip p = 0.5
+note: eval: Resize 255 -> CenterCrop 224
+note: ImageNet mean/std
+note: batch 32
+components:
+  - prep: Preprocess [note="224 x 224 \\ ImageNet norm"]
+  - X: X [shape=tensor] [dims=3x224x224]
+flow:
+  in -> prep -> X -> out
+
+## MODULE swin_t_fine: Swin-T, fine-tuned
+note: backbone: torchvision swin_t, Swin_T_Weights.IMAGENET1K_V1, 27.5M params, fully fine-tuned (no frozen stages), NHWC
+components:
+  - F4: F$_4$ features[1] [shape=tensor] [dims=96x56x56]
+  - F8: F$_8$ features[3] [shape=tensor] [dims=192x28x28]
+  - F32: F$_{32}$ features[7] [shape=tensor] [dims=768x7x7]
+  - gapB: GAP [note="7 x 7"]
+  - g32: 768 [shape=vector]
+  - patchembed: PatchEmbed 4x4 [note="+ Stage 1"]
+  - stage: Stage 2 [note="+ PatchMerging"]
+  - stages: Stages 3-4 [note="+ PatchMerging"]
+flow:
+  in -> patchembed -> F4 -> stage -> F8 -> stages -> F32
+  F32 -> gapB [label="mean-pool over 7 x 7"]
+  gapB -> g32 -> out
+
+## MODULE c0_field_of_view: C0 - field-of-view / burned-in-overlay mask
+purpose: no learned parameters
+components:
+  - c0a: Un-normalise [note="-> 0-255"]
+  - c0b: max$_c$ >= 16
+  - c0c: Closing k = 5
+  - c0d: Overlay removal [note="g>80, g-r>40 \\ g-b>40, dilate 3"]
+  - M0: M$_0$ [shape=tensor] [dims=1x224x224]
+  - c0e: Area pool 56x56 [note="coverage in [0,1]"]
+  - c0f: Erode 1 px
+  - M4: M$_4$ [shape=tensor] [dims=1x56x56]
+flow:
+  in -> c0a -> c0b -> c0c -> c0d -> M0 -> c0e -> c0f -> M4 -> out
+
+## MODULE c1_learnable: C1 - learnable structure-tensor field in Log-Euclidean tangent coordinates
+purpose: ~784 learned parameters
+note: $J^{(k,\sigma)}$ = $G_\sigma$*(M$_4$ g$_k$ g$_k^T$) / ($G_\sigma$*M$_4$ + $\epsilon_0$)
+note: $\tau$ = (s, $\xi$, valid) per token, 3m = 48 numbers
+note: $||\xi||$ = artanh x = $\frac{1}{2}$log($\lambda'_+/\lambda'_-$),
+note: $\xi/||\xi||$ = (cos 2$\theta$, sin 2$\theta$)
+components:
+  - c1a: Conv1x1 96->8 [note="+ BN (K = 8)"]
+  - Z: Z [shape=tensor] [dims=8x56x56]
+  - c1b: Scharr $S_x$, $S_y$ [note="fixed depthwise"]
+  - G: g$_x$, g$_y$ [shape=tensor] [dims=2x8x56x56]
+  - c1c: Mask-normalised [note="structure tensors \\ $\sigma$ in {1, 3}, m = 16"]
+  - J: J$^{(k,\sigma)}$ 2x2 SPD [shape=tensor] [dims=16x56x56]
+  - c1d: Coverage-weighted [note="cell mean (Lemma 4) \\ cells 2 and 8"]
+  - Jf: $\bar J$ fine [shape=tensor] [dims=16x28x28]
+  - Jc: $\bar J$ coarse [shape=tensor] [dims=16x7x7]
+  - c1e: Tangent map [note="(Lemma 1) \\ closed form, float32"]
+  - tauK: $\tau_k$ fine [shape=tensor] [dims=784x48]
+  - tauQ: $\tau_q$ coarse [shape=tensor] [dims=49x48]
+flow:
+  in -> c1a -> Z -> c1b -> G -> c1c -> J -> c1d
+  c1d -> Jf -> c1e
+  c1d -> Jc -> c1e
+  c1e -> tauK -> out
+  c1e -> tauQ -> out
+
+## MODULE tkca: TKCA (L = 2 layers, +1.72M params)
+note: TKCA - Tensor-Kernel Cross-Scale Attention
+note: $A^h_{ij}$ = q$_i$ . k$_j$ / $\sqrt{d_h}$ + $G^h_{ij}$
+note: $G^h_{ij}$ = - $\gamma_{s,h}$ ||$L_{s,h}$($\bar s_i$ - $s_j$)||$^2$ - $\gamma_{r,h}$ ||($L_{r,h}$ $\otimes$ I$_2$)($\bar\xi_i$ - $\xi_j$)||$^2$,
+note: $\gamma_s$, $\gamma_r$ initialised 0, weight decay 0, sign learnt per head
+components:
+  - we: Entry $W_e$ [note="768 -> 256"]
+  - xq: x$_q$ [shape=tensor] [dims=49x256]
+  - qkv: Pre-LN [note="$W_q$, $W_k$, $W_v$ \\ H = 4, d$_h$ = 64"]
+  - Q: Q N$_q$ = 49 [shape=tensor] [dims=4x49x64]
+  - K: K N$_k$ = 784 [shape=tensor] [dims=4x784x64]
+  - V: V N$_k$ = 784 [shape=tensor] [dims=4x784x64]
+  - geo: $L_s$, $L_r$ : 8 x 16 [note="Prop. 3 augment \\ float32"]
+  - qt: $\tilde q$ [shape=tensor] [dims=4x49x89]
+  - kt: $\tilde k$ [shape=tensor] [dims=4x784x89]
+  - sdpa: SDPA, scale = 1 [note="boolean key mask \\ 89 -> pad 92"]
+  - AO: head outputs [shape=tensor] [dims=4x49x64]
+  - wo: $W_o$ + residual [note="FFN 4x, GELU"]
+  - T: T [shape=tensor] [dims=49x256]
+  - gapT: GAP [note="49 tokens"]
+  - tbar: 256 [shape=vector]
+flow:
+  in -> we -> xq -> qkv
+  qkv -> Q -> geo
+  qkv -> K -> geo
+  qkv -> V -> sdpa
+  geo -> qt -> sdpa
+  geo -> kt -> sdpa
+  sdpa -> AO -> wo
+  wo -> T -> gapT -> tbar -> out
+  wo ..> qkv [label="x L (L = 2) - keys/values re-read each layer"]
+
+## MODULE classification: Classification head
+components:
+  - cat: Concat
+  - fused: 1024 [shape=vector]
+  - fc: Linear 1024 -> C [note="C in {8, 23, 26}"]
+  - z: z [shape=vector]
+flow:
+  in -> cat -> fused -> fc -> z -> out
+
+## MODULE loss: Loss
+components:
+  - Lce: Training objective $\mathcal{L}$ = $\mathcal{L}_{LA-CE}$ = CE(z + $\tau$ log $\pi$, y), $\tau$ = 1, training-fold prior (no auxiliary terms, no $\lambda$)
+flow:
+  in -> Lce -> out
+
+## CONNECTIONS
+- inp -> input_image.in
+- input_image.out -> swin_t_fine.in
+- classification.out -> outc
+- input_image.out -> c0_field_of_view.in
+- swin_t_fine.F4 -> c1_learnable.in
+- c0_field_of_view.out -> c1_learnable.c1c
+- swin_t_fine.F32 -> tkca.in [label="49 x 768 tokens"]
+- swin_t_fine.F8 -> tkca.qkv [label="784 x 192 tokens"]
+- c1_learnable.tauK -> tkca.geo
+- c1_learnable.tauQ -> tkca.geo
+- tkca.out -> classification.in [label="$\bar t$ 256"]
+- swin_t_fine.out -> classification.in
+- classification.out ..> loss.in
+
+## OUTPUTS
+- outc: Class posterior [note="$\hat y$ = argmax$_c$ z$_c$ \\ softmax(z) for AUC"]
+
+## EMPHASIS
+highlight: tkca
+legend: yes

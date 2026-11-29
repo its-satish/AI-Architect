@@ -1,0 +1,186 @@
+# PISF-Net — architecture figure for deepak-1-brain-tumour
+# MODE: ILLUSTRATIVE — placeholder numbers, not measured results.
+#   Source: no schema-valid results.json at p5-code/results/results.json. Regenerate with mode=real after /p5-code.
+#   Every shape, layer spec and hyperparameter below is copied from docs/flow.md (shapes traced from one CPU
+#   forward pass of p5-code/src/models/proposed.py, 2026-09-28). No performance number is drawn.
+# TASK: Brain Tumour Segmentation
+# SOURCE: docs/flow.md (authoritative)
+# Backbone: UKAN-EP (P027), unmodified, trained from scratch. confirmed_base_model is [TBD] — see the record.
+# Render: python3 templates/archdiagram.py docs/arch-spec.prompt docs/arch-spec.svg docs/arch-spec.pdf \
+#         docs/arch-spec.png docs/arch-spec.pptx --check
+
+canvas width=384 height=330 scale=0.1 dpi=100 fit=false background=white fontsize=11
+
+# =====================================================================
+# ROW 1 — M1 input · M2 preprocessing · M4 conv encoder · M5/M6/M7 Tok-KAN stages, bottleneck, KAN decoder
+# =====================================================================
+fmap Xraw "4×182×218×182" at=15,44 colors=stage1 slices=4 h=23 label="Scan (4 modalities)" label_pos=above
+conv prep "nibabel · RAS reorient\nbrain-mask crop\nper-modality z-score\n128³ patch · FG 0.33\nflip · rot ±15° · scale · γ" right_of=Xraw gap=13 w=8 h=27 depth=1.8 color=stage2_l fontsize=10
+fmap X "4×128³" right_of=prep gap=9 colors=stage1 slices=4 h=20 label="X  (B = 2)" label_pos=above
+
+fmap t1 "16×64³"  right_of=X  gap=14 colors=stage3 slices=5 h=14 label="t$_1$ = F$_{1/2}$" label_pos=above
+fmap t2 "32×32³"  right_of=t1 gap=14 colors=stage3 slices=7 h=10 label="t$_2$ = F$_{1/4}$" label_pos=above
+fmap t3 "128×16³" right_of=t2 gap=14 colors=stage3 slices=8 h=6.8 label="t$_3$ = F$_{1/8}$" label_pos=above
+fmap t4 "160×8³"  right_of=t3 gap=15 colors=stage4 slices=8 h=4.5 label="t$_4$" label_pos=above
+fmap bn "256×4³"  right_of=t4 gap=15 colors=stage4 slices=8 h=3 label="bottleneck" label_pos=above
+fmap dk1 "160×8³" right_of=bn gap=15 colors=stage4 slices=8 h=4.5 label="decoder1 out" label_pos=above
+fmap x8 "128×16³" right_of=dk1 gap=15 colors=stage4 slices=8 h=6.8 label="x$_8$" label_pos=above
+fmap D14 "32×32³" right_of=x8 gap=14 colors=stage4 slices=7 h=10 label="D$_{1/4}$" label_pos=above
+
+arrow Xraw -> prep
+arrow prep -> X
+arrow X  -> t1 label="encoder1  4→16\nMaxPool 2³, ReLU"
+arrow t1 -> t2 label="encoder2  16→32\nMaxPool 2³, ReLU"
+arrow t2 -> t3 label="encoder3  32→128\nMaxPool 2³, ReLU"
+arrow t3 -> t4 label="patch_embed3 3³ s2\n128→160, LN\nTok-KAN, LN"
+arrow t4 -> bn label="patch_embed4 s2\n160→256, LN\nTok-KAN, LN"
+arrow bn -> dk1 label="decoder1 256→160\ntrilinear ×2, ReLU\nTok-KAN, LN"
+arrow dk1 -> x8 label="decoder2 160→128\ntrilinear ×2\nTok-KAN, LN"
+arrow x8 -> D14 label="decoder3 128→32\ntrilinear ×2, ReLU"
+
+# residual skips inside the KAN decoder (+ t$_4$, + t$_3$)
+arrow t4.bottom -> dk1.bottom waypoints="141.1,58|186.7,58" color=skip dashed=true
+arrow t3.bottom -> x8.bottom@0.25 waypoints="118.0,61|207.8,61" color=skip dashed=true
+
+bracket brE X t3 y=12 inset=0.6 label="UKAN-EP conv encoder (from scratch) — D_ConvLayer3D = (3³ conv, BN, ReLU) × 2"
+bracket brK t3 D14 y=12 inset=0.6 label="Tok-KAN stages, bottleneck, KAN decoder (UKAN-EP, unmodified) — KANLinear (B-spline grid 5, order 3) → DWConv 3³, BN, ReLU, × 3"
+
+# =====================================================================
+# M8 — head8 (stage head at 1/8) · M3 — training-patch class prior
+# =====================================================================
+conv h8 "head8\n1×1×1 conv 128→5\n645 params" at=290,82 w=5.5 h=17 depth=1.8 color=stage5_l fontsize=10
+fmap a8 "5×16³" right_of=h8 gap=6 colors=stage5 slices=5 h=6.8 label="a$^{(1/8)}$" label_pos=above
+conv up8 "trilinear ×2" right_of=a8 gap=5 w=3 h=13 depth=1.8 color=stage5_l fontsize=10
+fmap a14 "5×32³" right_of=up8 gap=5 colors=stage5 slices=5 h=10 label="a → PISF 1/4" label_pos=above
+arrow x8.bottom@0.75 -> h8.top waypoints="211.9,70|290,70"
+chain h8 -> a8 -> up8 -> a14
+
+block prior "log $\pi^T$   fold 0, fixed buffer, not trained\nNETC 0.0230 · SNFH 0.6920 · ET 0.1156 · RC 0.1694" at=340,26 w=62 h=9 color=stage2_l edge=black lw=0.7 fontsize=10 rounded=0.3
+arrow prep.top -> prior.top waypoints="36.54,5|340,5" dashed=true lw=0.9
+
+# =====================================================================
+# M9 — PISF at the 1/4 stage (proposed)
+# =====================================================================
+conv q1 "(i) 1×1×1 proj → 32\nBN, ReLU\npool ↓ · trilinear ↑" at=40,128 w=5.5 h=21 depth=1.8 color=opn fontsize=10
+fmap Fh "32×32³" right_of=q1 gap=3.5 colors=novel slices=7 h=10 label="$\hat{F}_l$  (l = ½, ¼, ⅛)"
+conv q2 "(ii) P = softmax$_k$(a)\nM$_k$ = Σ$_v$ P$_k$\nz$_{k,l}$ = Σ$_v$P$_k$$\hat{F}_l$ / M$_k$" right_of=Fh gap=3.5 w=5.5 h=23 depth=1.8 color=opn fontsize=10
+fmap z "5×32" right_of=q2 gap=3.5 colors=novel slices=5 h=10 label="z$_{k,l}$ · z$_{k,dec}$"
+conv q3 "(iii) equal-weight contrast\nd$_{k,l}$ = z$_{k,l}$ − mean$_{j≠k}$ z$_{j,l}$" right_of=z gap=3.5 w=4 h=27 depth=1.8 color=opn fontsize=10
+fmap d "5×32" right_of=q3 gap=3.5 colors=novel slices=5 h=10 label="d$_{k,l}$"
+conv q4 "(iv) g$_s$ : Linear 136→64\nReLU · Linear 64→35\nzero init" right_of=d gap=3.5 w=5.5 h=22 depth=1.8 color=opn fontsize=10
+fmap ab "6×35" right_of=q4 gap=3.5 colors=novel slices=6 h=10 label="α (6×3) ∥ β (6×32)"
+conv q5 "(v) h$_s$ : Linear 33→1\nρ$_k$ = σ(ℓ$^{pres}_k$) · ρ$_{bg}$ = 1\nα̃ = ρα + (1−ρ)α$_g$" right_of=ab gap=3.5 w=5.5 h=25 depth=1.8 color=opn fontsize=10
+fmap abt "5×35" right_of=q5 gap=3.5 colors=novel slices=5 h=10 label="α̃ (5×3) ∥ β̃ (5×32)"
+conv q6 "(vi) q = 1 − P$_{bg}$\nR$^T$ = softmax$_T$(a − τ$_s$ log π$^T$)\nR$_k$ = q R$^T_k$ · R$_{bg}$ = 1 − q" right_of=abt gap=3.5 w=5.5 h=30 depth=1.8 color=opn fontsize=10
+fmap R "5×32³" right_of=q6 gap=3.5 colors=novel slices=5 h=10 label="R  ·  τ$_s$ = σ(θ$_s$)"
+conv q7 "(vii) W$_l$ = Σ$_k$R$_k$ α̃$_{k,l}$ β̃$_k$\nS = Σ$_l$ W$_l$ $\odot$ $\hat{F}_l$" right_of=R gap=3.5 w=4 h=25 depth=1.8 color=opn fontsize=10
+fmap S14 "32×32³" right_of=q7 gap=3.5 colors=novel slices=7 h=10 label="S$_{1/4}$"
+vector lpres label="ℓ$^{pres}_{1/4}$ (4)" x=q5 y=154 h=10 color=novel label_pos=right
+
+panel pisf4 members=q1,Fh,q2,z,q3,d,q4,ab,q5,abt,lpres,q6,R,q7,S14 label="PISF 1/4  (16,950 params)" pad=4 pad_top=6 color=panel alpha=0.4 edge=panel_edge lw=1.8 dashed=false label_loc=inside fontsize=13 z=0.4
+
+chain q1 -> Fh -> q2 -> z -> q3 -> d -> q4 -> ab -> q5 -> abt -> q6 -> R -> q7 -> S14
+arrow q5.bottom -> lpres.top
+
+# encoder levels N(s) = {1/2, 1/4, 1/8} into the level projection
+arrow t1.bottom@0.3 -> q1.left@0.25 waypoints="73.26,60|6,60|6,122.75"
+arrow t2.bottom@0.3 -> q1.left@0.5 waypoints="94.35,63|10,63|10,128"
+arrow t3.bottom@0.3 -> q1.left@0.75 waypoints="116.37,66|14,66|14,133.25"
+# decoder feature and coarser logits
+arrow D14.bottom@0.3 -> q2.top@0.7 waypoints="230.35,87|64,87"
+arrow a14.bottom -> q2.top@0.3 waypoints="322.8,93|60,93"
+arrow a14.bottom -> q6.top@0.7 waypoints="322.8,96|145,96"
+arrow prior.bottom -> q6.top@0.3 waypoints="340,99|141,99"
+
+# =====================================================================
+# M10 — 1/4 concat, head4, decoder4
+# =====================================================================
+conv cat4 "Concat\n[D$_{1/4}$; t$_2$; S$_{1/4}$]" right_of=S14 gap=11 w=4 h=17 depth=1.8 color=op fontsize=10
+fmap c96 "96×32³" right_of=cat4 gap=6 colors=stage4 slices=8 h=10 label_pos=above
+conv dec4 "decoder4 96→48\ntrilinear ×2, ReLU" right_of=c96 gap=7 w=4 h=19 depth=1.8 color=stage4_l fontsize=10
+fmap D12 "48×64³" right_of=dec4 gap=6 colors=stage4 slices=8 h=14 label="D$_{1/2}$" label_pos=above
+chain cat4 -> c96 -> dec4 -> D12
+arrow S14 -> cat4
+arrow D14.bottom@0.7 -> cat4.top@0.7 waypoints="233.51,90|192.9,90"
+arrow t2.bottom@0.9 -> cat4.top@0.3 waypoints="99.09,78|189.9,78" color=skip dashed=true
+
+conv h4 "head4\n1×1×1 conv 96→5\n485 params" at=250,176 w=5.5 h=17 depth=1.8 color=stage5_l fontsize=10
+fmap a4 "5×32³" right_of=h4 gap=6 colors=stage5 slices=5 h=10 label="a$^{(1/4)}$" label_pos=above
+conv up4 "trilinear ×2" right_of=a4 gap=5 w=3 h=13 depth=1.8 color=stage5_l fontsize=10
+fmap a12 "5×64³" right_of=up4 gap=5 colors=stage5 slices=5 h=14 label="a → PISF 1/2" label_pos=above
+arrow c96.bottom -> h4.top waypoints="204.35,160|250,160"
+chain h4 -> a4 -> up4 -> a12
+
+# =====================================================================
+# M11 — PISF at the 1/2 stage (proposed)
+# =====================================================================
+conv r1 "(i) 1×1×1 proj → 16\nBN, ReLU\npool ↓ · trilinear ↑" at=40,226 w=5.5 h=21 depth=1.8 color=opn fontsize=10
+fmap Fh2 "16×64³" right_of=r1 gap=3.5 colors=novel slices=5 h=14 label="$\hat{F}_l$  (l = ½, ¼, ⅛)"
+conv r2 "(ii) P = softmax$_k$(a)\nM$_k$ = Σ$_v$ P$_k$\nz$_{k,l}$ = Σ$_v$P$_k$$\hat{F}_l$ / M$_k$" right_of=Fh2 gap=3.5 w=5.5 h=23 depth=1.8 color=opn fontsize=10
+fmap z2 "5×16" right_of=r2 gap=3.5 colors=novel slices=5 h=10 label="z$_{k,l}$ · z$_{k,dec}$ (5×48)"
+conv r3 "(iii) equal-weight contrast\nd$_{k,l}$ = z$_{k,l}$ − mean$_{j≠k}$ z$_{j,l}$" right_of=z2 gap=3.5 w=4 h=27 depth=1.8 color=opn fontsize=10
+fmap d2 "5×16" right_of=r3 gap=3.5 colors=novel slices=5 h=10 label="d$_{k,l}$"
+conv r4 "(iv) g$_s$ : Linear 104→64\nReLU · Linear 64→19\nzero init" right_of=d2 gap=3.5 w=5.5 h=22 depth=1.8 color=opn fontsize=10
+fmap ab2 "6×19" right_of=r4 gap=3.5 colors=novel slices=6 h=10 label="α (6×3) ∥ β (6×16)"
+conv r5 "(v) h$_s$ : Linear 49→1\nρ$_k$ = σ(ℓ$^{pres}_k$) · ρ$_{bg}$ = 1\nα̃ = ρα + (1−ρ)α$_g$" right_of=ab2 gap=3.5 w=5.5 h=25 depth=1.8 color=opn fontsize=10
+fmap abt2 "5×19" right_of=r5 gap=3.5 colors=novel slices=5 h=10 label="α̃ (5×3) ∥ β̃ (5×16)"
+conv r6 "(vi) q = 1 − P$_{bg}$\nR$^T$ = softmax$_T$(a − τ$_s$ log π$^T$)\nR$_k$ = q R$^T_k$ · R$_{bg}$ = 1 − q" right_of=abt2 gap=3.5 w=5.5 h=30 depth=1.8 color=opn fontsize=10
+fmap R2 "5×64³" right_of=r6 gap=3.5 colors=novel slices=5 h=14 label="R  ·  τ$_s$ = σ(θ$_s$)"
+conv r7 "(vii) W$_l$ = Σ$_k$R$_k$ α̃$_{k,l}$ β̃$_k$\nS = Σ$_l$ W$_l$ $\odot$ $\hat{F}_l$" right_of=R2 gap=3.5 w=4 h=25 depth=1.8 color=opn fontsize=10
+fmap S12 "16×64³" right_of=r7 gap=3.5 colors=novel slices=5 h=14 label="S$_{1/2}$"
+vector lpres2 label="ℓ$^{pres}_{1/2}$ (4)" x=r5 y=252 h=10 color=novel label_pos=right
+
+panel pisf2 members=r1,Fh2,r2,z2,r3,d2,r4,ab2,r5,abt2,lpres2,r6,R2,r7,S12 label="PISF 1/2  (10,966 params)" pad=4 pad_top=6 color=panel alpha=0.4 edge=panel_edge lw=1.8 dashed=false label_loc=inside fontsize=13 z=0.4
+
+chain r1 -> Fh2 -> r2 -> z2 -> r3 -> d2 -> r4 -> ab2 -> r5 -> abt2 -> r6 -> R2 -> r7 -> S12
+arrow r5.bottom -> lpres2.top
+
+arrow t1.bottom@0.7 -> r1.left@0.25 waypoints="75.96,69|18,69|18,220.75"
+arrow t2.bottom@0.7 -> r1.left@0.5 waypoints="97.51,72|22,72|22,226"
+arrow t3.bottom@0.7 -> r1.left@0.75 waypoints="119.68,75|26,75|26,231.25"
+arrow a12.bottom -> r2.top@0.3 waypoints="284.4,190|59.58,190"
+arrow D12.bottom@0.3 -> r2.top@0.7 waypoints="230.5,193|62.5,193"
+arrow a12.bottom -> r6.top@0.3 waypoints="284.4,196|140.6,196"
+arrow prior.bottom -> r6.top@0.7 waypoints="345,199|144.6,199"
+
+# =====================================================================
+# M12 — 1/2 concat, decoder5, classifier · M13 — output
+# =====================================================================
+conv cat2 "Concat\n[D$_{1/2}$; t$_1$; S$_{1/2}$]" right_of=S12 gap=11 w=4 h=17 depth=1.8 color=op fontsize=10
+fmap c80 "80×64³" right_of=cat2 gap=6 colors=stage4 slices=8 h=14
+conv dec5 "decoder5 80→16\ntrilinear ×2, ReLU" right_of=c80 gap=7 w=4 h=19 depth=1.8 color=stage4_l fontsize=10
+fmap d5 "16×128³" right_of=dec5 gap=6 colors=stage4 slices=5 h=20
+conv fin "final\n1×1×1 conv 16→5" right_of=d5 gap=6 w=4 h=17 depth=1.8 color=stage4_l fontsize=10
+fmap lg "5×128³" right_of=fin gap=6 colors=stage6 slices=5 h=20 label="$\ell$"
+conv sm "softmax$_k$\nargmax$_k$" right_of=lg gap=6 w=4 h=13 depth=1.8 color=op fontsize=10
+block out "Label map $\hat{y}$\nbg · NETC · SNFH · ET · RC" right_of=sm gap=7 w=30 h=11 color=white edge=black lw=1.5 bold=true fontsize=11 rounded=0.3
+
+chain cat2 -> c80 -> dec5 -> d5 -> fin -> lg -> sm -> out
+arrow S12 -> cat2
+arrow D12.bottom@0.7 -> cat2.top@0.7 waypoints="234.5,187|190.5,187"
+arrow t1.bottom@0.9 -> cat2.top@0.3 waypoints="77.3,81|197,81|197,214|188.2,214" color=skip dashed=true
+
+# =====================================================================
+# LOSSES — one arrow per prediction it uses; weighted merge Σ → total
+# =====================================================================
+block Lpres "$\mathcal{L}_{pres}$ = BCE(σ(ℓ$^{pres}_s$),  1[n$_k$ ≥ r$_s^3$])" at=90,278 w=72 h=8 color=white edge=loss dashed=true lw=1.2 fontsize=11 rounded=0.3
+block Lseg  "$\mathcal{L}_{seg}$ = Dice(p, y) + CE(p, y)" at=195,278 w=64 h=8 color=white edge=loss dashed=true lw=1.2 fontsize=11 rounded=0.3
+block Lds   "$\mathcal{L}_{DS}$ = ½ Σ$_h$ $\mathcal{L}_{seg}$(Up$_{128³}$(a$^{(h)}$), y)" at=300,278 w=72 h=8 color=white edge=loss dashed=true lw=1.2 fontsize=11 rounded=0.3
+
+arrow lpres2.bottom -> Lpres.top color=loss dashed=true
+arrow lpres.bottom -> Lpres.left waypoints="122.8,172|29,172|29,278" color=loss dashed=true
+arrow out.bottom -> Lseg.top waypoints="293.5,268|195,268" color=loss dashed=true
+arrow a8.bottom -> Lds.top waypoints="302.4,112|374,112|374,270|300,270" color=loss dashed=true
+arrow a4.bottom -> Lds.top waypoints="262.4,204|368,204|368,266|330,266" color=loss dashed=true
+
+op sigma "Σ" x=Lseg y=298 r=2
+block Ltot "Total loss  $\mathcal{L}$" right_of=sigma gap=10 w=28 h=8 color=white edge=loss dashed=true lw=1.5 bold=true fontsize=12 rounded=0.3
+arrow Lpres.bottom -> sigma.top route=vhv via=292 color=loss dashed=true label="×0.1" label_seg=0 fontsize=10
+arrow Lseg.bottom  -> sigma.top route=straight    color=loss dashed=true label="×1"   label_seg=0 label_t=0.3 fontsize=10
+arrow Lds.bottom   -> sigma.top route=vhv via=292 color=loss dashed=true label="×0.3" label_seg=0 fontsize=10
+arrow sigma -> Ltot color=loss dashed=true
+
+# =====================================================================
+# LEGEND — declared last
+# =====================================================================
+legend key items="stage1:Input|stage2_l:Preprocessing & data statistics|stage3:Convolutional encoder|stage4:Tok-KAN stages & KAN decoder|stage5:Stage heads (deep supervision)|novel:Proposed module — PISF (Prevalence-Invariant Skip Fusion)|stage6:Segmentation output|box:loss:Loss term|dash:skip:Skip connection|dash:loss:Loss path" fontsize=11

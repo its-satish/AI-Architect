@@ -1,0 +1,916 @@
+{
+ "qwen2.5-coder:7b": {
+  "load_ms": 3333,
+  "mem": {
+   "size": 4755397016,
+   "size_vram": 4755397016
+  },
+  "rows": [
+   {
+    "prompt": "01_hybrid_vit",
+    "n": 14,
+    "rule": 14,
+    "llm": 14,
+    "final": 14,
+    "llm_answered": 14,
+    "invalid": 0,
+    "ms": 12361,
+    "labels_applied": 0,
+    "labels_rejected": 2,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "cnn",
+      "field": "summary",
+      "old": "",
+      "new": "c1, c2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "tok",
+      "field": "summary",
+      "old": "",
+      "new": "flat, pos",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "head",
+      "field": "summary",
+      "old": "",
+      "new": "gap, fc",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "02_resnet_block",
+    "n": 6,
+    "rule": 6,
+    "llm": 6,
+    "final": 6,
+    "llm_answered": 6,
+    "invalid": 0,
+    "ms": 4849,
+    "labels_applied": 0,
+    "labels_rejected": 0,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "block",
+      "field": "summary",
+      "old": "",
+      "new": "conv1, conv2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "03_unet_small",
+    "n": 11,
+    "rule": 11,
+    "llm": 10,
+    "final": 11,
+    "llm_answered": 11,
+    "invalid": 0,
+    "ms": 9794,
+    "labels_applied": 0,
+    "labels_rejected": 2,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {
+     "dec.head": "dense"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "enc",
+      "field": "summary",
+      "old": "",
+      "new": "e1, p1, e2, p2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "mid",
+      "field": "summary",
+      "old": "",
+      "new": "b1",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "dec",
+      "field": "summary",
+      "old": "",
+      "new": "u2, d2, u1, d1",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "module:dec",
+      "element": "dec.u2",
+      "field": "shape",
+      "old": "deconv",
+      "new": "upsample",
+      "applied": true,
+      "reason": "refines keyword rule `deconv`"
+     },
+     {
+      "step": "module:dec",
+      "element": "dec.u1",
+      "field": "shape",
+      "old": "deconv",
+      "new": "upsample",
+      "applied": true,
+      "reason": "refines keyword rule `deconv`"
+     }
+    ]
+   },
+   {
+    "prompt": "04_lstm_seq2seq",
+    "n": 6,
+    "rule": 6,
+    "llm": 6,
+    "final": 6,
+    "llm_answered": 6,
+    "invalid": 0,
+    "ms": 6532,
+    "labels_applied": 0,
+    "labels_rejected": 3,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "encoder",
+      "field": "summary",
+      "old": "",
+      "new": "emb, lstm1",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "attn",
+      "field": "summary",
+      "old": "",
+      "new": "score, ctx",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "decoder",
+      "field": "summary",
+      "old": "",
+      "new": "dlstm, proj",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "05_rag_pipeline",
+    "n": 6,
+    "rule": 5,
+    "llm": 5,
+    "final": 5,
+    "llm_answered": 6,
+    "invalid": 0,
+    "ms": 5607,
+    "labels_applied": 0,
+    "labels_rejected": 1,
+    "style": "flat",
+    "style_gold": "flat",
+    "summary_minor": 0,
+    "wrong_final": {
+     "index.chunk": "token-row"
+    },
+    "wrong_llm": {
+     "index.chunk": "token-row"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "index",
+      "field": "summary",
+      "old": "",
+      "new": "chunk, embd, vdb",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "answer",
+      "field": "summary",
+      "old": "",
+      "new": "qe, ret, llm",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "module:answer",
+      "element": "answer.ret",
+      "field": "shape",
+      "old": "block",
+      "new": "rect",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:answer",
+      "element": "answer.llm",
+      "field": "shape",
+      "old": "block",
+      "new": "rect",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     }
+    ]
+   },
+   {
+    "prompt": "b1_vae",
+    "n": 12,
+    "rule": 12,
+    "llm": 12,
+    "final": 12,
+    "llm_answered": 12,
+    "invalid": 0,
+    "ms": 9309,
+    "labels_applied": 0,
+    "labels_rejected": 3,
+    "style": "3d",
+    "style_gold": "",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "enc",
+      "field": "summary",
+      "old": "",
+      "new": "c1, c2, mu, lv",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "dec",
+      "field": "summary",
+      "old": "fc, t1, t2, sg",
+      "new": "fc, t1, t2",
+      "applied": true,
+      "reason": "dropped normalisation/activation layers"
+     },
+     {
+      "step": "plan",
+      "element": "dec",
+      "field": "summary",
+      "old": "",
+      "new": "fc, t1, t2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "b2_swin_gnn",
+    "n": 14,
+    "rule": 12,
+    "llm": 13,
+    "final": 13,
+    "llm_answered": 14,
+    "invalid": 0,
+    "ms": 12024,
+    "labels_applied": 0,
+    "labels_rejected": 0,
+    "style": "3d",
+    "style_gold": "",
+    "summary_minor": 0,
+    "wrong_final": {
+     "gnn.gc1": "conv"
+    },
+    "wrong_llm": {
+     "gnn.gc1": "conv"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "stem",
+      "field": "summary",
+      "old": "",
+      "new": "pp, le",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "swin",
+      "field": "summary",
+      "old": "",
+      "new": "wmsa, mlp",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "se",
+      "field": "summary",
+      "old": "",
+      "new": "sq, ex",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "gnn",
+      "field": "summary",
+      "old": "",
+      "new": "gc1, gp, cls",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "module:swin",
+      "element": "swin.wmsa",
+      "field": "shape",
+      "old": "block",
+      "new": "multi-head-attention",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:se",
+      "element": "se.sq",
+      "field": "shape",
+      "old": "block",
+      "new": "pool",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:gnn",
+      "element": "gnn.gc1",
+      "field": "shape",
+      "old": "block",
+      "new": "conv",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:gnn",
+      "element": "gnn.gc2",
+      "field": "shape",
+      "old": "block",
+      "new": "multi-head-attention",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     }
+    ]
+   },
+   {
+    "prompt": "b3_mamba_speech",
+    "n": 12,
+    "rule": 10,
+    "llm": 9,
+    "final": 9,
+    "llm_answered": 12,
+    "invalid": 0,
+    "ms": 10260,
+    "labels_applied": 0,
+    "labels_rejected": 1,
+    "style": "3d",
+    "style_gold": "",
+    "summary_minor": 0,
+    "wrong_final": {
+     "fe.stft": "slab",
+     "fe.mag": "slab",
+     "core.ssm": "image"
+    },
+    "wrong_llm": {
+     "fe.stft": "slab",
+     "fe.mag": "slab",
+     "core.ssm": "image"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "fe",
+      "field": "summary",
+      "old": "",
+      "new": "stft, mag",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "core",
+      "field": "summary",
+      "old": "inp, dwc, ssm, gt",
+      "new": "inp, dwc, ssm",
+      "applied": true,
+      "reason": "dropped normalisation/activation layers"
+     },
+     {
+      "step": "plan",
+      "element": "core",
+      "field": "summary",
+      "old": "",
+      "new": "inp, dwc, ssm",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "mask",
+      "field": "summary",
+      "old": "fc, sg, istft",
+      "new": "fc, istft",
+      "applied": true,
+      "reason": "dropped normalisation/activation layers"
+     },
+     {
+      "step": "plan",
+      "element": "mask",
+      "field": "summary",
+      "old": "",
+      "new": "fc, istft",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "module:fe",
+      "element": "fe.stft",
+      "field": "shape",
+      "old": "block",
+      "new": "slab",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:fe",
+      "element": "fe.mag",
+      "field": "shape",
+      "old": "block",
+      "new": "slab",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     }
+    ]
+   }
+  ]
+ },
+ "qwen3.5:9b": {
+  "load_ms": 8086,
+  "mem": {
+   "size": 5606337412,
+   "size_vram": 5606337412
+  },
+  "rows": [
+   {
+    "prompt": "01_hybrid_vit",
+    "n": 14,
+    "rule": 14,
+    "llm": 14,
+    "final": 14,
+    "llm_answered": 14,
+    "invalid": 0,
+    "ms": 24031,
+    "labels_applied": 0,
+    "labels_rejected": 1,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "cnn",
+      "field": "summary",
+      "old": "",
+      "new": "c1, c2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "tok",
+      "field": "summary",
+      "old": "",
+      "new": "flat, pos",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "head",
+      "field": "summary",
+      "old": "",
+      "new": "gap, fc",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "02_resnet_block",
+    "n": 6,
+    "rule": 6,
+    "llm": 6,
+    "final": 6,
+    "llm_answered": 6,
+    "invalid": 0,
+    "ms": 8085,
+    "labels_applied": 0,
+    "labels_rejected": 0,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "block",
+      "field": "summary",
+      "old": "",
+      "new": "conv1, conv2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "03_unet_small",
+    "n": 11,
+    "rule": 11,
+    "llm": 11,
+    "final": 11,
+    "llm_answered": 11,
+    "invalid": 0,
+    "ms": 18111,
+    "labels_applied": 0,
+    "labels_rejected": 0,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "enc",
+      "field": "summary",
+      "old": "",
+      "new": "e1, p1, e2, p2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "mid",
+      "field": "summary",
+      "old": "",
+      "new": "b1",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "dec",
+      "field": "summary",
+      "old": "",
+      "new": "u2, d2, u1, d1",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "04_lstm_seq2seq",
+    "n": 6,
+    "rule": 6,
+    "llm": 5,
+    "final": 6,
+    "llm_answered": 6,
+    "invalid": 0,
+    "ms": 18446,
+    "labels_applied": 0,
+    "labels_rejected": 0,
+    "style": "3d",
+    "style_gold": "auto",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {
+     "encoder.lstm1": "bottleneck"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "encoder",
+      "field": "summary",
+      "old": "",
+      "new": "emb, lstm1",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "attn",
+      "field": "summary",
+      "old": "",
+      "new": "score, ctx",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "decoder",
+      "field": "summary",
+      "old": "",
+      "new": "dlstm, proj",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "05_rag_pipeline",
+    "n": 6,
+    "rule": 5,
+    "llm": 5,
+    "final": 5,
+    "llm_answered": 6,
+    "invalid": 0,
+    "ms": 9173,
+    "labels_applied": 0,
+    "labels_rejected": 0,
+    "style": "flat",
+    "style_gold": "flat",
+    "summary_minor": 0,
+    "wrong_final": {
+     "index.chunk": "token-row"
+    },
+    "wrong_llm": {
+     "index.chunk": "token-row"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "index",
+      "field": "summary",
+      "old": "",
+      "new": "chunk, embd, vdb",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "answer",
+      "field": "summary",
+      "old": "",
+      "new": "qe, ret, llm",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "b1_vae",
+    "n": 12,
+    "rule": 12,
+    "llm": 12,
+    "final": 12,
+    "llm_answered": 12,
+    "invalid": 0,
+    "ms": 13928,
+    "labels_applied": 0,
+    "labels_rejected": 3,
+    "style": "3d",
+    "style_gold": "",
+    "summary_minor": 0,
+    "wrong_final": {},
+    "wrong_llm": {},
+    "applied": [
+     {
+      "step": "plan",
+      "element": "enc",
+      "field": "summary",
+      "old": "",
+      "new": "c1, c2, mu, lv",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "dec",
+      "field": "summary",
+      "old": "",
+      "new": "fc, t1, t2",
+      "applied": true,
+      "reason": "All-in-one summary"
+     }
+    ]
+   },
+   {
+    "prompt": "b2_swin_gnn",
+    "n": 14,
+    "rule": 12,
+    "llm": 12,
+    "final": 12,
+    "llm_answered": 14,
+    "invalid": 0,
+    "ms": 18470,
+    "labels_applied": 0,
+    "labels_rejected": 1,
+    "style": "3d",
+    "style_gold": "",
+    "summary_minor": 0,
+    "wrong_final": {
+     "gnn.gc1": "conv",
+     "gnn.gc2": "conv"
+    },
+    "wrong_llm": {
+     "gnn.gc1": "conv",
+     "gnn.gc2": "conv"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "stem",
+      "field": "summary",
+      "old": "",
+      "new": "pp, le",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "swin",
+      "field": "summary",
+      "old": "",
+      "new": "wmsa, pm",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "se",
+      "field": "summary",
+      "old": "sq, ex, gate",
+      "new": "sq, ex",
+      "applied": true,
+      "reason": "dropped normalisation/activation layers"
+     },
+     {
+      "step": "plan",
+      "element": "se",
+      "field": "summary",
+      "old": "",
+      "new": "sq, ex",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "gnn",
+      "field": "summary",
+      "old": "",
+      "new": "gc1, gc2, gp, cls",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "module:swin",
+      "element": "swin.wmsa",
+      "field": "shape",
+      "old": "block",
+      "new": "multi-head-attention",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:se",
+      "element": "se.sq",
+      "field": "shape",
+      "old": "block",
+      "new": "pool",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:gnn",
+      "element": "gnn.gc1",
+      "field": "shape",
+      "old": "block",
+      "new": "conv",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     },
+     {
+      "step": "module:gnn",
+      "element": "gnn.gc2",
+      "field": "shape",
+      "old": "block",
+      "new": "conv",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     }
+    ]
+   },
+   {
+    "prompt": "b3_mamba_speech",
+    "n": 12,
+    "rule": 10,
+    "llm": 11,
+    "final": 11,
+    "llm_answered": 12,
+    "invalid": 0,
+    "ms": 14812,
+    "labels_applied": 0,
+    "labels_rejected": 1,
+    "style": "3d",
+    "style_gold": "",
+    "summary_minor": 0,
+    "wrong_final": {
+     "core.ssm": "image"
+    },
+    "wrong_llm": {
+     "core.ssm": "image"
+    },
+    "applied": [
+     {
+      "step": "plan",
+      "element": "fe",
+      "field": "summary",
+      "old": "",
+      "new": "stft, mag",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "core",
+      "field": "summary",
+      "old": "",
+      "new": "inp, dwc, ssm, outp",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "plan",
+      "element": "mask",
+      "field": "summary",
+      "old": "fc, sg, istft",
+      "new": "fc, istft",
+      "applied": true,
+      "reason": "dropped normalisation/activation layers"
+     },
+     {
+      "step": "plan",
+      "element": "mask",
+      "field": "summary",
+      "old": "",
+      "new": "fc, istft",
+      "applied": true,
+      "reason": "All-in-one summary"
+     },
+     {
+      "step": "module:fe",
+      "element": "fe.mag",
+      "field": "shape",
+      "old": "block",
+      "new": "tensor",
+      "applied": true,
+      "reason": "refines keyword rule `block`"
+     }
+    ]
+   }
+  ]
+ }
+}

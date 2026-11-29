@@ -1,13 +1,20 @@
+![AI Architect Banner](docs/assets/banner.jpg)
+
 # AI Architect (ArchDiagram AI) — Offline Research Architecture Diagram Studio
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![Ollama](https://img.shields.io/badge/Ollama-Optional_Local_LLM-000000?logo=ollama&logoColor=white)
 ![Export](https://img.shields.io/badge/Export-1200_DPI_SVG%2FPNG-2ea44f)
 ![Offline](https://img.shields.io/badge/Mode-100%25_Offline-blue)
+![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)
 
 **AI Architect** (`ArchDiagram AI`) turns structured text prompts derived from research code into publication-quality architecture diagrams sized for IEEE single-column layouts, rendered in Times New Roman bold and exported at 1200 DPI — running completely offline on your local machine.
 
 ---
+
+## Studio Interface
+
+![ArchDiagram AI Web Studio](docs/assets/ui_screenshot.png)
 
 ## Sample Outputs
 
